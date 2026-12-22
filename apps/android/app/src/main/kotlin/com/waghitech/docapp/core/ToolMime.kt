@@ -24,9 +24,16 @@ object ToolMime {
                     "application/vnd.oasis.opendocument.text",
                     "application/octet-stream",
                 )
-            DocTool.WordToOdt ->
+            DocTool.WordToOdt,
+            DocTool.WordToPdf,
+            ->
                 arrayOf(
                     "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                    "application/octet-stream",
+                )
+            DocTool.OdtToPdf ->
+                arrayOf(
+                    "application/vnd.oasis.opendocument.text",
                     "application/octet-stream",
                 )
             DocTool.Share,
@@ -45,6 +52,8 @@ object ToolMime {
             DocTool.ImagesToPdf -> "images_pdf"
             DocTool.OdtToWord -> "odt_word"
             DocTool.WordToOdt -> "word_odt"
+            DocTool.WordToPdf -> "word_pdf"
+            DocTool.OdtToPdf -> "odt_pdf"
             DocTool.ExtractText -> "extract_text"
             else -> tool.name.lowercase()
         }
@@ -65,6 +74,8 @@ object ToolMime {
             DocTool.ImagesToPdf,
             DocTool.OdtToWord,
             DocTool.WordToOdt,
+            DocTool.WordToPdf,
+            DocTool.OdtToPdf,
             DocTool.ExtractText,
         )
 

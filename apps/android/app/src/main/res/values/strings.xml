@@ -22,6 +22,8 @@
     <string name="pdf_to_word">PDF to Word</string>
     <string name="odt_to_word">ODT to Word</string>
     <string name="word_to_odt">Word to ODT</string>
+    <string name="word_to_pdf">Word to PDF</string>
+    <string name="odt_to_pdf">ODT to PDF</string>
     <string name="extract_text">Extract text</string>
     <string name="tools_home">Tools</string>
     <string name="saved_to">Saved to %1$s</string>

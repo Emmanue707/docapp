@@ -213,6 +213,26 @@ class DocEngine {
             uniffi.docsuite_ffi.docxToOdt(path, out, cancel, progress)
         }
 
+    suspend fun docxToPdf(
+        path: String,
+        out: String,
+        cancel: CancelHandle,
+        progress: ProgressListener?,
+    ): Result<Unit> =
+        onIo {
+            uniffi.docsuite_ffi.docxToPdf(path, out, cancel, progress)
+        }
+
+    suspend fun odtToPdf(
+        path: String,
+        out: String,
+        cancel: CancelHandle,
+        progress: ProgressListener?,
+    ): Result<Unit> =
+        onIo {
+            uniffi.docsuite_ffi.odtToPdf(path, out, cancel, progress)
+        }
+
     fun workCopy(src: File, suffix: String = "edit"): File {
         val parent = src.parentFile ?: error("no parent")
         val name = src.nameWithoutExtension

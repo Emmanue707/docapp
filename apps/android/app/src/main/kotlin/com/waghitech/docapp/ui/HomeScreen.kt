@@ -120,6 +120,8 @@ fun toolLabel(tool: DocTool): String =
         DocTool.ImagesToPdf -> stringResource(R.string.images_to_pdf)
         DocTool.OdtToWord -> stringResource(R.string.odt_to_word)
         DocTool.WordToOdt -> stringResource(R.string.word_to_odt)
+        DocTool.WordToPdf -> stringResource(R.string.word_to_pdf)
+        DocTool.OdtToPdf -> stringResource(R.string.odt_to_pdf)
         DocTool.ExtractText -> stringResource(R.string.extract_text)
         DocTool.Share -> stringResource(R.string.share)
         DocTool.Save -> stringResource(R.string.save)

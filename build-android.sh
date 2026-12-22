@@ -43,7 +43,7 @@ build_abi() {
   mkdir -p "$jni_dir"
 
   if command -v cargo-ndk >/dev/null 2>&1; then
-    cargo ndk --target "$abi" -p docsuite-ffi --platform "$API" build --release --features ocrs
+    cargo ndk --target "$abi" -p docsuite-ffi --platform "$API" build --release --features ocrs,typst
   else
     local prebuilt="$NDK_HOME/toolchains/llvm/prebuilt"
     local host
@@ -57,7 +57,7 @@ build_abi() {
     export "CXX_${cc_key}=$linker"
     export "AR_${cc_key}=$host/bin/llvm-ar"
     export "RANLIB_${cc_key}=$host/bin/llvm-ranlib"
-    flock /tmp/docapp-build.lock nice -n 10 cargo build -p docsuite-ffi --release --target "$abi" --features ocrs -j2
+    flock /tmp/docapp-build.lock nice -n 10 cargo build -p docsuite-ffi --release --target "$abi" --features ocrs,typst -j2
   fi
 
   local lib="$ROOT/target/$abi/release/libdocsuite_ffi.so"
@@ -68,9 +68,9 @@ for abi in "${ABIS[@]}"; do
   build_abi "$abi"
 done
 
-flock /tmp/docapp-build.lock nice -n 10 cargo build -p docsuite-ffi --features ocrs -j2
+flock /tmp/docapp-build.lock nice -n 10 cargo build -p docsuite-ffi --features ocrs,typst -j2
 LIB_SRC="$ROOT/target/debug/libdocsuite_ffi.so"
-flock /tmp/docapp-build.lock nice -n 10 cargo run -p docsuite-ffi --features bindgen,ocrs --bin uniffi-bindgen -- \
+flock /tmp/docapp-build.lock nice -n 10 cargo run -p docsuite-ffi --features bindgen,ocrs,typst --bin uniffi-bindgen -- \
   generate --library --language kotlin --crate docsuite_ffi --out-dir "$JAVA_OUT" "$LIB_SRC"
 
 echo "Android native libs and Kotlin bindings updated."

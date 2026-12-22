@@ -53,8 +53,10 @@ fun ToolsSheet(
                 add(DocTool.Ocr)
             } else if (mime.contains("opendocument.text")) {
                 add(DocTool.OdtToWord)
+                add(DocTool.OdtToPdf)
             } else if (mime.contains("wordprocessingml")) {
                 add(DocTool.WordToOdt)
+                add(DocTool.WordToPdf)
             }
             add(DocTool.Share)
             add(DocTool.Save)

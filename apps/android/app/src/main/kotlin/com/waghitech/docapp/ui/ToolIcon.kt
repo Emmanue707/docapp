@@ -33,6 +33,8 @@ fun toolIcon(tool: DocTool): ImageVector =
         DocTool.ImagesToPdf -> Icons.Outlined.PictureAsPdf
         DocTool.OdtToWord -> Icons.Outlined.Description
         DocTool.WordToOdt -> Icons.Outlined.TextSnippet
+        DocTool.WordToPdf -> Icons.Outlined.PictureAsPdf
+        DocTool.OdtToPdf -> Icons.Outlined.PictureAsPdf
         DocTool.ExtractText -> Icons.Outlined.TextFields
         DocTool.Share -> Icons.Outlined.TouchApp
         DocTool.Save -> Icons.Outlined.Description
