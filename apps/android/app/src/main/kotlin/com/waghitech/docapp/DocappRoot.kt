@@ -650,6 +650,8 @@ private fun promptOptions(
             -> "run_merge"
             DocTool.OdtToWord,
             DocTool.WordToOdt,
+            DocTool.WordToPdf,
+            DocTool.OdtToPdf,
             DocTool.ExtractText,
             -> "run_merge"
             else -> "run_merge"

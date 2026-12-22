@@ -13,6 +13,7 @@ name = "docsuite_ffi"
 [features]
 default = []
 ocrs = ["docsuite-ocr/ocrs", "docsuite-ocr/htr"]
+typst = ["docsuite-convert/typst"]
 bindgen = ["uniffi/cli"]
 
 [dependencies]

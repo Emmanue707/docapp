@@ -25,6 +25,8 @@ use docsuite_pdf::{
 
 #[cfg(feature = "ocrs")]
 use docsuite_convert::{PdfTextOptions, RecognizerPageOcr, image_to_txt, pdf_to_searchable_pdf};
+#[cfg(feature = "typst")]
+use docsuite_convert::{docx_to_pdf as convert_docx_to_pdf, odt_to_pdf as convert_odt_to_pdf};
 
 #[unsafe(no_mangle)]
 pub extern "C" fn docsuite_version() -> *const c_char {
@@ -439,6 +441,34 @@ pub fn docx_to_odt(
     let token = token_from(&cancel);
     let sink = progress_sink(progress);
     convert_docx_to_odt(Path::new(&path), Path::new(&out), &token, &sink)?;
+    Ok(())
+}
+
+#[cfg(feature = "typst")]
+#[uniffi::export]
+pub fn docx_to_pdf(
+    path: String,
+    out: String,
+    cancel: Arc<CancelHandle>,
+    progress: Option<Box<dyn ProgressListener>>,
+) -> Result<(), DocsuiteError> {
+    let token = token_from(&cancel);
+    let sink = progress_sink(progress);
+    convert_docx_to_pdf(Path::new(&path), Path::new(&out), &token, &sink)?;
+    Ok(())
+}
+
+#[cfg(feature = "typst")]
+#[uniffi::export]
+pub fn odt_to_pdf(
+    path: String,
+    out: String,
+    cancel: Arc<CancelHandle>,
+    progress: Option<Box<dyn ProgressListener>>,
+) -> Result<(), DocsuiteError> {
+    let token = token_from(&cancel);
+    let sink = progress_sink(progress);
+    convert_odt_to_pdf(Path::new(&path), Path::new(&out), &token, &sink)?;
     Ok(())
 }
 

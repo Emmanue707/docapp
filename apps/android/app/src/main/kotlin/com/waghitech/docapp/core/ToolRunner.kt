@@ -85,6 +85,8 @@ class ToolRunner(
                 DocTool.PdfToWord -> pdfToWord(input, stem, params, cancel, progress)
                 DocTool.OdtToWord -> odtToWord(input, stem, cancel, progress)
                 DocTool.WordToOdt -> wordToOdt(input, stem, cancel, progress)
+                DocTool.WordToPdf -> wordToPdf(input, stem, cancel, progress)
+                DocTool.OdtToPdf -> odtToPdf(input, stem, cancel, progress)
                 DocTool.ImagesToPdf -> imagesToPdf(input, stem, cancel, progress)
                 DocTool.Ocr -> ocr(input, stem, params, cancel, progress)
                 DocTool.ExtractText -> extractText(input, stem)
@@ -361,6 +363,32 @@ class ToolRunner(
         engine.docxToOdt(input.files.single().absolutePath, out.absolutePath, cancel, progress)
             .getOrThrow()
         return listOf(ProducedFile(out, name, "application/vnd.oasis.opendocument.text"))
+    }
+
+    private suspend fun wordToPdf(
+        input: ToolInput,
+        stem: String,
+        cancel: CancelHandle,
+        progress: ProgressListener?,
+    ): List<ProducedFile> {
+        val name = OutputNames.imagePdf(stem)
+        val out = File(workDir, name)
+        engine.docxToPdf(input.files.single().absolutePath, out.absolutePath, cancel, progress)
+            .getOrThrow()
+        return listOf(ProducedFile(out, name, "application/pdf"))
+    }
+
+    private suspend fun odtToPdf(
+        input: ToolInput,
+        stem: String,
+        cancel: CancelHandle,
+        progress: ProgressListener?,
+    ): List<ProducedFile> {
+        val name = OutputNames.imagePdf(stem)
+        val out = File(workDir, name)
+        engine.odtToPdf(input.files.single().absolutePath, out.absolutePath, cancel, progress)
+            .getOrThrow()
+        return listOf(ProducedFile(out, name, "application/pdf"))
     }
 
     private suspend fun imagesToPdf(

@@ -26,7 +26,7 @@ OCR models download on first use (`docapp models fetch`, or the button in the ap
 | Word/ODT → PDF (Typst, CLI/desktop) | Done |
 | Image → ODT/DOCX (fit page) | Done |
 | DOCX/ODT → PNG (via PDF + pdfium) | Done (CLI/desktop) |
-| Word/ODT → PDF (Android FFI) | Coming soon (Typst size) |
+| Word/ODT → PDF (Android FFI) | Done (Typst in APK) |
 | PDF → Word (exact-look & editable) | Done |
 
 ## Architecture
