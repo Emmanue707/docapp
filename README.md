@@ -20,7 +20,7 @@ OCR models download on first use (`docapp models fetch`, or the button in the ap
 | Text/image stamps, visible signature block | Done |
 | CLI field-type detection (OCR heuristics) | Done |
 | Image → PDF (JPEG/PNG) | Done |
-| Printed OCR (ocrs) | Planned |
+| Printed OCR (ocrs) | Done |
 | Handwriting OCR | Done (optional model download) |
 | ODT ↔ DOCX (shared document model) | Done |
 | Word/ODT → PDF (Typst, CLI/desktop) | Done |
