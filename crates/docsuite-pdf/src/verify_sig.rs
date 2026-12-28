@@ -95,7 +95,7 @@ fn verify_one(
     let signer_cn = cert
         .as_ref()
         .map(common_name)
-        .unwrap_or_else(|| String::new());
+        .unwrap_or_else(String::new);
     let covers_document = br[0] == 0 && br[2] + br[3] == total_len;
     let self_signed = cert
         .as_ref()
