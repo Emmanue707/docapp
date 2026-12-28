@@ -1,9 +1,17 @@
+use cms::cert::CertificateChoices;
 use cms::content_info::ContentInfo;
-use cms::signed_data::SignedData;
+use cms::signed_data::{SignedAttributes, SignedData, SignerIdentifier, SignerInfo};
 use der::Decode;
+use der::Encode;
+use der::asn1::ObjectIdentifier;
 use docsuite_core::{Error, Result};
-use sha2::{Digest, Sha256};
+use p256::ecdsa::{DerSignature, VerifyingKey as P256VerifyingKey};
+use rsa::pkcs1v15::VerifyingKey as RsaPkcs1VerifyingKey;
+use sha2::{Digest, Sha256, Sha384, Sha512};
+use signature::Verifier;
+use spki::DecodePublicKey;
 use x509_cert::Certificate;
+use x509_cert::ext::pkix::SubjectKeyIdentifier;
 
 use crate::signature::build_digest_input;
 
@@ -78,40 +86,186 @@ fn verify_one(
         .iter()
         .next()
         .ok_or_else(|| Error::Pdf("no signer info".into()))?;
-    let expected = Sha256::digest(digest_input);
+    let expected = message_digest_bytes(&signer_info.digest_alg.oid, digest_input);
     let digest_ok = signed_attrs_digest_ok(signer_info, &expected)?;
-    let cert = leaf_cert(&signed_data)?;
-    let signer_cn = common_name(&cert);
+    let crypto_sig_ok = verify_cryptographic_signature(signer_info, &signed_data);
+    let signature_valid = digest_ok && crypto_sig_ok;
+    let cert =
+        signer_certificate(&signed_data, &signer_info.sid).or_else(|| leaf_cert(&signed_data).ok());
+    let signer_cn = cert.as_ref().map(common_name).unwrap_or_default();
     let covers_document = br[0] == 0 && br[2] + br[3] == total_len;
-    let self_signed = cert.tbs_certificate().issuer() == cert.tbs_certificate().subject();
-    let cert_trust = if self_signed {
+    let self_signed = cert
+        .as_ref()
+        .is_some_and(|c| c.tbs_certificate().issuer() == c.tbs_certificate().subject());
+    let cert_trust = if !digest_ok {
+        "digest mismatch".to_owned()
+    } else if !crypto_sig_ok {
+        "invalid signature".to_owned()
+    } else if self_signed {
         "valid signature, untrusted certificate (self-signed)".to_owned()
     } else {
         "valid signature, untrusted certificate".to_owned()
     };
-    let signature_valid = digest_ok && cms_signature_plausible(signer_info);
     Ok(SignatureReport {
         signer_cn,
         signing_time: signing_time_from_pdf_or_cms(signer_info),
         digest_ok,
         signature_valid,
         covers_document,
-        cert_trust: if digest_ok {
-            cert_trust
-        } else {
-            "digest mismatch".to_owned()
-        },
+        cert_trust,
     })
 }
 
-fn cms_signature_plausible(signer_info: &cms::signed_data::SignerInfo) -> bool {
-    !signer_info.signature.as_bytes().is_empty() && signer_info.signed_attrs.is_some()
+fn message_digest_bytes(digest_alg: &ObjectIdentifier, data: &[u8]) -> Vec<u8> {
+    if *digest_alg == const_oid::db::rfc5912::ID_SHA_256 {
+        Sha256::digest(data).to_vec()
+    } else if *digest_alg == const_oid::db::rfc5912::ID_SHA_384 {
+        Sha384::digest(data).to_vec()
+    } else if *digest_alg == const_oid::db::rfc5912::ID_SHA_512 {
+        Sha512::digest(data).to_vec()
+    } else {
+        Vec::new()
+    }
 }
 
-fn signed_attrs_digest_ok(
-    signer_info: &cms::signed_data::SignerInfo,
-    expected: &[u8],
-) -> Result<bool> {
+fn signer_certificate(signed_data: &SignedData, sid: &SignerIdentifier) -> Option<Certificate> {
+    let certs = signed_data.certificates.as_ref()?;
+    for choice in certs.0.iter() {
+        let cms::cert::CertificateChoices::Certificate(cert) = choice else {
+            continue;
+        };
+        match sid {
+            SignerIdentifier::IssuerAndSerialNumber(iasn) => {
+                let tbs = cert.tbs_certificate();
+                if tbs.issuer() == &iasn.issuer && tbs.serial_number() == &iasn.serial_number {
+                    return Some(cert.clone());
+                }
+            }
+            SignerIdentifier::SubjectKeyIdentifier(ski) => {
+                if let Ok(Some((_, cert_ski))) = cert
+                    .tbs_certificate()
+                    .get_extension::<SubjectKeyIdentifier>()
+                    && cert_ski == *ski
+                {
+                    return Some(cert.clone());
+                }
+            }
+        }
+    }
+    None
+}
+
+fn verify_cryptographic_signature(signer_info: &SignerInfo, signed_data: &SignedData) -> bool {
+    let Some(cert) = signer_certificate(signed_data, &signer_info.sid) else {
+        return false;
+    };
+    let Some(signed_attrs) = &signer_info.signed_attrs else {
+        return false;
+    };
+    let signed_attrs_der = match signed_attrs_der_for_verify(signed_attrs) {
+        Ok(v) => v,
+        Err(_) => return false,
+    };
+    let spki = cert.tbs_certificate().subject_public_key_info();
+    let spki_der = match spki.to_der() {
+        Ok(v) => v,
+        Err(_) => return false,
+    };
+    verify_signature_over_attrs(
+        &signer_info.signature_algorithm.oid,
+        &spki.algorithm.oid,
+        &spki_der,
+        &signed_attrs_der,
+        signer_info.signature.as_bytes(),
+    )
+}
+
+fn signed_attrs_der_for_verify(attrs: &SignedAttributes) -> Result<Vec<u8>> {
+    let der = attrs.to_der().map_err(|e| Error::Pdf(e.to_string()))?;
+    if der.first() != Some(&0x31) {
+        return Err(Error::Pdf("signed attrs not explicit SET".into()));
+    }
+    Ok(der)
+}
+
+fn verify_signature_over_attrs(
+    signature_alg: &ObjectIdentifier,
+    spki_alg: &ObjectIdentifier,
+    spki_der: &[u8],
+    signed_attrs_der: &[u8],
+    sig_bytes: &[u8],
+) -> bool {
+    if *spki_alg == const_oid::db::rfc5912::RSA_ENCRYPTION
+        || *spki_alg == const_oid::db::rfc5912::ID_RSASSA_PSS
+    {
+        return verify_rsa_pkcs1v15(signature_alg, spki_der, signed_attrs_der, sig_bytes);
+    }
+    if *spki_alg == const_oid::db::rfc5912::ID_EC_PUBLIC_KEY {
+        return verify_ecdsa_p256(signature_alg, spki_der, signed_attrs_der, sig_bytes);
+    }
+    false
+}
+
+fn verify_rsa_pkcs1v15(
+    signature_alg: &ObjectIdentifier,
+    spki_der: &[u8],
+    signed_attrs_der: &[u8],
+    sig_bytes: &[u8],
+) -> bool {
+    let sig = match rsa::pkcs1v15::Signature::try_from(sig_bytes) {
+        Ok(s) => s,
+        Err(_) => return false,
+    };
+    if *signature_alg == const_oid::db::rfc5912::SHA_256_WITH_RSA_ENCRYPTION
+        || *signature_alg == const_oid::db::rfc5912::ID_RSASSA_PSS
+    {
+        let vk = match RsaPkcs1VerifyingKey::<Sha256>::from_public_key_der(spki_der) {
+            Ok(v) => v,
+            Err(_) => return false,
+        };
+        return vk.verify(signed_attrs_der, &sig).is_ok();
+    }
+    if *signature_alg == const_oid::db::rfc5912::SHA_384_WITH_RSA_ENCRYPTION {
+        let vk = match RsaPkcs1VerifyingKey::<Sha384>::from_public_key_der(spki_der) {
+            Ok(v) => v,
+            Err(_) => return false,
+        };
+        return vk.verify(signed_attrs_der, &sig).is_ok();
+    }
+    if *signature_alg == const_oid::db::rfc5912::SHA_512_WITH_RSA_ENCRYPTION {
+        let vk = match RsaPkcs1VerifyingKey::<Sha512>::from_public_key_der(spki_der) {
+            Ok(v) => v,
+            Err(_) => return false,
+        };
+        return vk.verify(signed_attrs_der, &sig).is_ok();
+    }
+    false
+}
+
+fn verify_ecdsa_p256(
+    signature_alg: &ObjectIdentifier,
+    spki_der: &[u8],
+    signed_attrs_der: &[u8],
+    sig_bytes: &[u8],
+) -> bool {
+    let ecdsa_ok = *signature_alg == const_oid::db::rfc5912::ECDSA_WITH_SHA_256
+        || *signature_alg == const_oid::db::rfc5912::ECDSA_WITH_SHA_384
+        || *signature_alg == const_oid::db::rfc5912::ECDSA_WITH_SHA_512;
+    if !ecdsa_ok {
+        return false;
+    }
+    let vk = match P256VerifyingKey::from_public_key_der(spki_der) {
+        Ok(v) => v,
+        Err(_) => return false,
+    };
+    let sig = match DerSignature::from_bytes(sig_bytes) {
+        Ok(s) => s,
+        Err(_) => return false,
+    };
+    vk.verify(signed_attrs_der, &sig).is_ok()
+}
+
+fn signed_attrs_digest_ok(signer_info: &SignerInfo, expected: &[u8]) -> Result<bool> {
     let Some(attrs) = &signer_info.signed_attrs else {
         return Ok(false);
     };
@@ -132,7 +286,7 @@ fn leaf_cert(signed_data: &SignedData) -> Result<Certificate> {
         return Err(Error::Pdf("no certificates".into()));
     };
     for choice in certs.0.iter() {
-        if let cms::cert::CertificateChoices::Certificate(c) = choice {
+        if let CertificateChoices::Certificate(c) = choice {
             return Ok(c.clone());
         }
     }
@@ -143,7 +297,7 @@ fn common_name(cert: &Certificate) -> String {
     cert.tbs_certificate().subject().to_string()
 }
 
-fn signing_time_from_pdf_or_cms(signer_info: &cms::signed_data::SignerInfo) -> Option<String> {
+fn signing_time_from_pdf_or_cms(signer_info: &SignerInfo) -> Option<String> {
     let attrs = signer_info.signed_attrs.as_ref()?;
     for attr in attrs.iter() {
         if attr.oid == const_oid::db::rfc5911::ID_SIGNING_TIME {
@@ -235,5 +389,168 @@ fn hex_val(b: u8) -> u8 {
         b'a'..=b'f' => b - b'a' + 10,
         b'A'..=b'F' => b - b'A' + 10,
         _ => 0,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use cms::content_info::ContentInfo;
+    use cms::signed_data::{SignatureValue, SignedData, SignerInfos};
+    use der::asn1::SetOfVec;
+    use der::{Decode, Encode};
+    use docsuite_core::CancelToken;
+
+    use crate::cms_builder::PdfSubFilter;
+    use crate::signature::{encode_hex_for_test, find_contents_hex, patch_contents_hex};
+    use crate::testutil::minimal_pdf;
+    use crate::{
+        CertKeyType, DigitalSignOptions, NewCertParams, generate_self_signed,
+        identity_from_generated,
+    };
+
+    fn identity_for(key_type: CertKeyType) -> crate::SigningIdentity {
+        let params = NewCertParams {
+            common_name: "Test Signer".to_owned(),
+            email: Some("test@example.com".to_owned()),
+            key_type,
+        };
+        let generated = generate_self_signed(&params).unwrap();
+        identity_from_generated(&generated).unwrap()
+    }
+
+    fn sign_opts(sub_filter: PdfSubFilter) -> DigitalSignOptions {
+        DigitalSignOptions {
+            field_name: "Sig1".to_owned(),
+            sub_filter,
+            reason: Some("test".to_owned()),
+            location: None,
+            contact: None,
+            visible: None,
+        }
+    }
+
+    fn sign_minimal(key_type: CertKeyType, sub_filter: PdfSubFilter) -> Vec<u8> {
+        let cancel = CancelToken::new();
+        let mut pdf = minimal_pdf(1, None);
+        let bytes = pdf.to_bytes().unwrap();
+        let identity = identity_for(key_type);
+        crate::sign_pdf_incremental(&bytes, &identity, &sign_opts(sub_filter), &cancel, &None)
+            .unwrap()
+    }
+
+    fn decode_cms_from_pdf(pdf: &[u8]) -> SignedData {
+        let (open, close) = find_contents_hex(pdf).unwrap();
+        let cms_der = super::decode_contents_hex(pdf, open, close).unwrap();
+        let ci = ContentInfo::from_der(&cms_der).unwrap();
+        ci.content.decode_as::<SignedData>().unwrap()
+    }
+
+    fn mutate_first_signer(
+        sd: &mut SignedData,
+        mut f: impl FnMut(&mut cms::signed_data::SignerInfo),
+    ) {
+        let mut infos: Vec<_> = sd.signer_infos.0.iter().cloned().collect();
+        f(&mut infos[0]);
+        sd.signer_infos = SignerInfos::try_from(infos).unwrap();
+    }
+
+    fn reencode_cms_to_pdf(pdf: &mut Vec<u8>, sd: SignedData) {
+        let sd_der = sd.to_der().unwrap();
+        let content = der::Any::from_der(&sd_der).unwrap();
+        let ci = ContentInfo {
+            content_type: const_oid::db::rfc5911::ID_SIGNED_DATA,
+            content,
+        };
+        let cms_der = ci.to_der().unwrap();
+        let (open, close) = find_contents_hex(pdf).unwrap();
+        let hex = encode_hex_for_test(&cms_der).unwrap();
+        patch_contents_hex(pdf, (open, close), &hex).unwrap();
+    }
+
+    #[test]
+    fn valid_rsa_self_signed_pdf_signature() {
+        let signed = sign_minimal(CertKeyType::Rsa3072, PdfSubFilter::Pades);
+        let reports = super::verify_pdf_bytes(&signed).unwrap();
+        assert_eq!(reports.len(), 1);
+        assert!(reports[0].digest_ok);
+        assert!(reports[0].signature_valid);
+    }
+
+    #[test]
+    fn valid_p256_self_signed_pdf_signature_pure_rust() {
+        for sub_filter in [PdfSubFilter::Pades, PdfSubFilter::AdbePkcs7] {
+            let signed = sign_minimal(CertKeyType::P256, sub_filter);
+            let reports = super::verify_pdf_bytes(&signed).unwrap();
+            assert_eq!(reports.len(), 1, "{sub_filter:?}");
+            assert!(reports[0].digest_ok, "{sub_filter:?}");
+            assert!(reports[0].signature_valid, "{sub_filter:?}");
+        }
+    }
+
+    #[test]
+    fn tampered_rsa_signature_bytes_rejects_crypto() {
+        let mut signed = sign_minimal(CertKeyType::Rsa3072, PdfSubFilter::Pades);
+        let mut sd = decode_cms_from_pdf(&signed);
+        mutate_first_signer(&mut sd, |si| {
+            let mut tampered = si.signature.as_bytes().to_vec();
+            let mid = tampered.len() / 2;
+            tampered[mid] ^= 0x55;
+            si.signature = SignatureValue::new(tampered.as_slice()).unwrap();
+        });
+        reencode_cms_to_pdf(&mut signed, sd);
+        let reports = super::verify_pdf_bytes(&signed).unwrap();
+        assert_eq!(reports.len(), 1);
+        assert!(reports[0].digest_ok);
+        assert!(!reports[0].signature_valid);
+    }
+
+    #[test]
+    fn tampered_p256_signature_bytes_rejects_crypto() {
+        let mut signed = sign_minimal(CertKeyType::P256, PdfSubFilter::Pades);
+        let mut sd = decode_cms_from_pdf(&signed);
+        mutate_first_signer(&mut sd, |si| {
+            let mut tampered = si.signature.as_bytes().to_vec();
+            tampered_sig_flip(&mut tampered);
+            si.signature = SignatureValue::new(tampered.as_slice()).unwrap();
+        });
+        reencode_cms_to_pdf(&mut signed, sd);
+        let reports = super::verify_pdf_bytes(&signed).unwrap();
+        assert!(reports[0].digest_ok);
+        assert!(!reports[0].signature_valid);
+    }
+
+    fn tampered_sig_flip(sig: &mut [u8]) {
+        let idx = sig.len().saturating_sub(8);
+        sig[idx] ^= 0x01;
+    }
+
+    #[test]
+    fn wrong_certificate_in_cms_rejects_signature() {
+        let signed = sign_minimal(CertKeyType::Rsa3072, PdfSubFilter::Pades);
+        let other = identity_for(CertKeyType::Rsa3072);
+        let wrong_cert: x509_cert::Certificate =
+            der::Decode::from_der(other.cert_der.as_slice()).unwrap();
+        let mut pdf = signed;
+        let mut sd = decode_cms_from_pdf(&pdf);
+        let mut cert_set = SetOfVec::new();
+        cert_set
+            .insert(cms::cert::CertificateChoices::Certificate(wrong_cert))
+            .unwrap();
+        sd.certificates = Some(cms::signed_data::CertificateSet(cert_set));
+        reencode_cms_to_pdf(&mut pdf, sd);
+        let reports = super::verify_pdf_bytes(&pdf).unwrap();
+        assert!(!reports[0].signature_valid);
+    }
+
+    #[test]
+    fn tampered_document_bytes_fail_digest() {
+        let mut signed = sign_minimal(CertKeyType::Rsa3072, PdfSubFilter::Pades);
+        if let Some(i) = signed.iter().position(|&b| b == b'1') {
+            signed[i] ^= 0x10;
+        }
+        let reports = super::verify_pdf_bytes(&signed).unwrap();
+        assert!(!reports.is_empty());
+        assert!(!reports[0].digest_ok);
+        assert!(!reports[0].signature_valid);
     }
 }

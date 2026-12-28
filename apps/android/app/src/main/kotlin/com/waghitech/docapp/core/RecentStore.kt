@@ -49,6 +49,21 @@ class RecentStore(context: Context) {
         prefs.edit().putString(KEY, arr.toString()).apply()
     }
 
+    fun remove(uri: String) {
+        val current = list().filter { it.uri != uri }
+        val arr = JSONArray()
+        for (e in current) {
+            arr.put(
+                JSONObject()
+                    .put("uri", e.uri)
+                    .put("name", e.name)
+                    .put("mime", e.mime)
+                    .put("openedAt", e.openedAt),
+            )
+        }
+        prefs.edit().putString(KEY, arr.toString()).apply()
+    }
+
     companion object {
         private const val PREFS = "docapp_recent"
         private const val KEY = "items"

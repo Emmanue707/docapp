@@ -287,6 +287,11 @@ pub(crate) fn patch_byte_range(bytes: &mut Vec<u8>, range: &[usize; 4]) -> Resul
     Ok(())
 }
 
+#[cfg(test)]
+pub(crate) fn encode_hex_for_test(data: &[u8]) -> Result<Vec<u8>> {
+    encode_hex(data)
+}
+
 fn encode_hex(data: &[u8]) -> Result<Vec<u8>> {
     let mut hex = Vec::with_capacity(data.len() * 2);
     for byte in data {
