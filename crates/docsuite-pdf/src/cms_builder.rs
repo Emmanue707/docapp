@@ -4,6 +4,8 @@ use cms::signed_data::{EncapsulatedContentInfo, SignerIdentifier};
 use der::Encode;
 use der::asn1::SetOfVec;
 use docsuite_core::{Error, Result};
+use ecdsa::SigningKey as EcdsaSigningKey;
+use p256::NistP256;
 use sha2::{Digest, Sha256};
 use spki::AlgorithmIdentifierOwned;
 use x509_cert::Certificate;
@@ -22,9 +24,6 @@ pub fn build_detached_cms(
     byte_range_digest: &[u8],
     sub_filter: PdfSubFilter,
 ) -> Result<Vec<u8>> {
-    if matches!(identity.key, SigningKeyMaterial::P256(_)) {
-        return crate::openssl_cms::sign_cms_openssl(identity, byte_range_digest);
-    }
     let message_digest = Sha256::digest(byte_range_digest);
     let cert = identity.leaf_certificate()?;
     let tbs = cert.tbs_certificate();
@@ -72,8 +71,13 @@ pub fn build_detached_cms(
                 .add_signer_info(signer_info_builder, signing_key)
                 .map_err(|e| Error::Unsupported(e.to_string()))?;
         }
-        SigningKeyMaterial::P256(_) => {
-            return Err(Error::Unsupported("p256 cms uses openssl".into()));
+        SigningKeyMaterial::P256(signing_key) => {
+            signed_data_builder
+                .add_signer_info::<EcdsaSigningKey<NistP256>, p256::ecdsa::DerSignature>(
+                    signer_info_builder,
+                    signing_key,
+                )
+                .map_err(|e| Error::Unsupported(e.to_string()))?;
         }
     }
     let content_info = signed_data_builder

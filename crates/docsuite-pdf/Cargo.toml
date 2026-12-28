@@ -22,7 +22,7 @@ signature = { workspace = true }
 const-oid = { workspace = true }
 sha2 = { workspace = true }
 time = { workspace = true }
-ecdsa = { workspace = true }
+ecdsa = { workspace = true, features = ["alloc", "digest", "pem", "pkcs8"] }
 elliptic-curve = { workspace = true }
 rcgen = { workspace = true }
 

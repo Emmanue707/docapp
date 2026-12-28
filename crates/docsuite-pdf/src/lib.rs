@@ -11,7 +11,6 @@ mod info;
 mod keystore;
 mod lopdf_map;
 mod merge;
-mod openssl_cms;
 mod p12_loader;
 pub mod page_attr;
 mod pdf;
@@ -256,6 +255,7 @@ mod tests {
             let reports = crate::verify_pdf_bytes(&signed).unwrap();
             assert_eq!(reports.len(), 1);
             assert!(reports[0].digest_ok);
+            assert!(reports[0].signature_valid);
             assert!(reports[0].covers_document);
         }
     }
@@ -292,6 +292,7 @@ mod tests {
         let reports_once = crate::verify_pdf_bytes(&once).unwrap();
         assert_eq!(reports_once.len(), 1);
         assert!(reports_once[0].digest_ok);
+        assert!(reports_once[0].signature_valid);
         assert!(reports_once[0].covers_document);
         let _ = twice;
     }
