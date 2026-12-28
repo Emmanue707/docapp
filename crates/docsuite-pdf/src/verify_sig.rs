@@ -92,10 +92,7 @@ fn verify_one(
     let signature_valid = digest_ok && crypto_sig_ok;
     let cert =
         signer_certificate(&signed_data, &signer_info.sid).or_else(|| leaf_cert(&signed_data).ok());
-    let signer_cn = cert
-        .as_ref()
-        .map(common_name)
-        .unwrap_or_else(String::new);
+    let signer_cn = cert.as_ref().map(common_name).unwrap_or_default();
     let covers_document = br[0] == 0 && br[2] + br[3] == total_len;
     let self_signed = cert
         .as_ref()
