@@ -90,8 +90,8 @@ fn verify_one(
     let digest_ok = signed_attrs_digest_ok(signer_info, &expected)?;
     let crypto_sig_ok = verify_cryptographic_signature(signer_info, &signed_data);
     let signature_valid = digest_ok && crypto_sig_ok;
-    let cert = signer_certificate(&signed_data, &signer_info.sid)
-        .or_else(|| leaf_cert(&signed_data).ok());
+    let cert =
+        signer_certificate(&signed_data, &signer_info.sid).or_else(|| leaf_cert(&signed_data).ok());
     let signer_cn = cert
         .as_ref()
         .map(common_name)
@@ -145,7 +145,9 @@ fn signer_certificate(signed_data: &SignedData, sid: &SignerIdentifier) -> Optio
                 }
             }
             SignerIdentifier::SubjectKeyIdentifier(ski) => {
-                if let Ok(Some((_, cert_ski))) = cert.tbs_certificate().get_extension::<SubjectKeyIdentifier>()
+                if let Ok(Some((_, cert_ski))) = cert
+                    .tbs_certificate()
+                    .get_extension::<SubjectKeyIdentifier>()
                     && cert_ski == *ski
                 {
                     return Some(cert.clone());
@@ -182,9 +184,7 @@ fn verify_cryptographic_signature(signer_info: &SignerInfo, signed_data: &Signed
 }
 
 fn signed_attrs_der_for_verify(attrs: &SignedAttributes) -> Result<Vec<u8>> {
-    let der = attrs
-        .to_der()
-        .map_err(|e| Error::Pdf(e.to_string()))?;
+    let der = attrs.to_der().map_err(|e| Error::Pdf(e.to_string()))?;
     if der.first() != Some(&0x31) {
         return Err(Error::Pdf("signed attrs not explicit SET".into()));
     }
@@ -268,10 +268,7 @@ fn verify_ecdsa_p256(
     vk.verify(signed_attrs_der, &sig).is_ok()
 }
 
-fn signed_attrs_digest_ok(
-    signer_info: &SignerInfo,
-    expected: &[u8],
-) -> Result<bool> {
+fn signed_attrs_digest_ok(signer_info: &SignerInfo, expected: &[u8]) -> Result<bool> {
     let Some(attrs) = &signer_info.signed_attrs else {
         return Ok(false);
     };
@@ -409,7 +406,10 @@ mod tests {
     use crate::cms_builder::PdfSubFilter;
     use crate::signature::{encode_hex_for_test, find_contents_hex, patch_contents_hex};
     use crate::testutil::minimal_pdf;
-    use crate::{CertKeyType, DigitalSignOptions, NewCertParams, generate_self_signed, identity_from_generated};
+    use crate::{
+        CertKeyType, DigitalSignOptions, NewCertParams, generate_self_signed,
+        identity_from_generated,
+    };
 
     fn identity_for(key_type: CertKeyType) -> crate::SigningIdentity {
         let params = NewCertParams {
@@ -448,7 +448,10 @@ mod tests {
         ci.content.decode_as::<SignedData>().unwrap()
     }
 
-    fn mutate_first_signer(sd: &mut SignedData, mut f: impl FnMut(&mut cms::signed_data::SignerInfo)) {
+    fn mutate_first_signer(
+        sd: &mut SignedData,
+        mut f: impl FnMut(&mut cms::signed_data::SignerInfo),
+    ) {
         let mut infos: Vec<_> = sd.signer_infos.0.iter().cloned().collect();
         f(&mut infos[0]);
         sd.signer_infos = SignerInfos::try_from(infos).unwrap();
