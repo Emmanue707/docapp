@@ -1,9 +1,12 @@
 package com.waghitech.docapp
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.util.Log
-import androidx.activity.ComponentActivity
+import androidx.core.content.ContextCompat
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
@@ -41,6 +44,7 @@ import com.waghitech.docapp.core.DocEngine
 import com.waghitech.docapp.core.DownloadOutput
 import com.waghitech.docapp.core.ModelDownloader
 import com.waghitech.docapp.core.OutputNames
+import com.waghitech.docapp.core.ProducedFile
 import com.waghitech.docapp.core.RecentEntry
 import com.waghitech.docapp.core.RecentStore
 import com.waghitech.docapp.core.ToolInput
@@ -56,8 +60,10 @@ import com.waghitech.docapp.ui.ToolsSheet
 import com.waghitech.docapp.ui.ViewerScreen
 import java.io.File
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import uniffi.docsuite_ffi.CancelHandle
 import uniffi.docsuite_ffi.ProgressListener
 
@@ -81,9 +87,12 @@ private data class ResultState(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DocappRoot(onPersistUri: (Uri) -> Unit) {
+fun DocappRoot(
+    incomingIntent: Intent?,
+    onIntentConsumed: () -> Unit,
+    onPersistUri: (Uri) -> Unit,
+) {
     val context = LocalContext.current
-    val activity = context as ComponentActivity
     val scope = rememberCoroutineScope()
     val store = remember { RecentStore(context) }
     val engine = remember { DocEngine() }
@@ -121,6 +130,8 @@ fun DocappRoot(onPersistUri: (Uri) -> Unit) {
     var wordEditable by remember { mutableStateOf(false) }
     var stampImage by remember { mutableStateOf<File?>(null) }
     var mergeWith by remember { mutableStateOf<List<File>>(emptyList()) }
+    var storagePermissionRequested by remember { mutableStateOf(false) }
+    var pendingProducedSave by remember { mutableStateOf<List<ProducedFile>?>(null) }
 
     fun fail(msg: String) {
         Log.e("Docapp", msg)
@@ -133,9 +144,19 @@ fun DocappRoot(onPersistUri: (Uri) -> Unit) {
             onPersistUri(uri)
         } catch (_: SecurityException) {
         }
-        val name = UriFiles.displayName(resolver, uri)
-        val type = UriFiles.mime(resolver, uri)
-        val file = UriFiles.copyToCache(context, uri, name)
+        val name: String
+        val type: String
+        val file: File
+        try {
+            name = UriFiles.displayName(resolver, uri)
+            type = UriFiles.mime(resolver, uri)
+            file = UriFiles.copyToCache(context, uri, name)
+        } catch (e: Exception) {
+            store.remove(uri.toString())
+            recent = store.list()
+            fail(e.message ?: "Could not open file")
+            return
+        }
         workFile = file
         displayName = name
         mime = type
@@ -187,19 +208,24 @@ fun DocappRoot(onPersistUri: (Uri) -> Unit) {
             mergeWith = emptyList()
             var name = ""
             var type = ""
-            uris.forEachIndexed { i, uri ->
+            for (uri in uris) {
                 try {
-                    onPersistUri(uri)
-                } catch (_: SecurityException) {
+                    try {
+                        onPersistUri(uri)
+                    } catch (_: SecurityException) {
+                    }
+                    val n = UriFiles.displayName(context.contentResolver, uri)
+                    val m = UriFiles.mime(context.contentResolver, uri)
+                    val cached = UriFiles.copyToCache(context, uri, n)
+                    if (files.isEmpty()) {
+                        name = n
+                        type = m
+                    }
+                    files.add(cached)
+                } catch (e: Exception) {
+                    fail(e.message ?: "Could not open file")
+                    return@rememberLauncherForActivityResult
                 }
-                val n = UriFiles.displayName(context.contentResolver, uri)
-                val m = UriFiles.mime(context.contentResolver, uri)
-                val cached = UriFiles.copyToCache(context, uri, n)
-                if (files.isEmpty()) {
-                    name = n
-                    type = m
-                }
-                files.add(cached)
             }
             if (files.isEmpty()) {
                 fail(context.getString(R.string.empty_selection))
@@ -239,25 +265,29 @@ fun DocappRoot(onPersistUri: (Uri) -> Unit) {
                 return@rememberLauncherForActivityResult
             }
             try {
-                onPersistUri(uri)
-            } catch (_: SecurityException) {
-            }
-            val name = UriFiles.displayName(context.contentResolver, uri)
-            val type = UriFiles.mime(context.contentResolver, uri)
-            val file = UriFiles.copyToCache(context, uri, name)
-            val input = ToolInput(listOf(file), name, type)
-            scope.launch {
-                val count =
-                    if (UriFiles.isPdf(type)) {
-                        engine.pages(file.absolutePath).getOrElse {
-                            fail(it.message ?: "pages")
-                            return@launch
+                try {
+                    onPersistUri(uri)
+                } catch (_: SecurityException) {
+                }
+                val name = UriFiles.displayName(context.contentResolver, uri)
+                val type = UriFiles.mime(context.contentResolver, uri)
+                val file = UriFiles.copyToCache(context, uri, name)
+                val input = ToolInput(listOf(file), name, type)
+                scope.launch {
+                    val count =
+                        if (UriFiles.isPdf(type)) {
+                            engine.pages(file.absolutePath).getOrElse {
+                                fail(it.message ?: "pages")
+                                return@launch
+                            }
+                        } else {
+                            0
                         }
-                    } else {
-                        0
-                    }
-                queued = QueuedTool(tool, input, count)
-                openToolOptions(tool, input, count)
+                    queued = QueuedTool(tool, input, count)
+                    openToolOptions(tool, input, count)
+                }
+            } catch (e: Exception) {
+                fail(e.message ?: "Could not open file")
             }
         }
 
@@ -267,11 +297,15 @@ fun DocappRoot(onPersistUri: (Uri) -> Unit) {
                 return@rememberLauncherForActivityResult
             }
             try {
-                onPersistUri(uri)
-            } catch (_: SecurityException) {
+                try {
+                    onPersistUri(uri)
+                } catch (_: SecurityException) {
+                }
+                val name = UriFiles.displayName(context.contentResolver, uri)
+                stampImage = UriFiles.copyToCache(context, uri, name)
+            } catch (e: Exception) {
+                fail(e.message ?: "Could not open file")
             }
-            val name = UriFiles.displayName(context.contentResolver, uri)
-            stampImage = UriFiles.copyToCache(context, uri, name)
         }
 
     val pickSignP12 =
@@ -280,11 +314,15 @@ fun DocappRoot(onPersistUri: (Uri) -> Unit) {
                 return@rememberLauncherForActivityResult
             }
             try {
-                onPersistUri(uri)
-            } catch (_: SecurityException) {
+                try {
+                    onPersistUri(uri)
+                } catch (_: SecurityException) {
+                }
+                val name = UriFiles.displayName(context.contentResolver, uri)
+                signP12 = UriFiles.copyToCache(context, uri, name)
+            } catch (e: Exception) {
+                fail(e.message ?: "Could not open file")
             }
-            val name = UriFiles.displayName(context.contentResolver, uri)
-            signP12 = UriFiles.copyToCache(context, uri, name)
         }
 
     val saveDoc =
@@ -299,12 +337,10 @@ fun DocappRoot(onPersistUri: (Uri) -> Unit) {
             }
         }
 
-    LaunchedEffect(Unit) {
-        val intent = activity.intent
-        val uri = intent?.data
-        if (uri != null) {
-            openUri(uri)
-        }
+    LaunchedEffect(incomingIntent) {
+        val uri = UriFiles.extractIntentUri(incomingIntent) ?: return@LaunchedEffect
+        openUri(uri)
+        onIntentConsumed()
     }
 
     val progressListener =
@@ -341,48 +377,78 @@ fun DocappRoot(onPersistUri: (Uri) -> Unit) {
             }
     }
 
+    suspend fun persistProducedFiles(produced: List<ProducedFile>) {
+        val saved = mutableListOf<Pair<Uri, String>>()
+        val taken = mutableSetOf<String>()
+        for (p in produced) {
+            val name = OutputNames.unique(p.publicName, taken)
+            taken.add(name)
+            val uri =
+                DownloadOutput.save(context, p.file, name, p.mime)
+                    .getOrElse {
+                        fail(it.message ?: "save")
+                        return
+                    }
+            saved.add(uri to name)
+        }
+        if (saved.isEmpty()) {
+            fail(context.getString(R.string.empty_selection))
+            return
+        }
+        val primary = saved.last()
+        val label =
+            if (saved.size == 1) {
+                context.getString(R.string.saved_to, "${DownloadOutput.FOLDER_LABEL}/${primary.second}")
+            } else {
+                context.getString(R.string.saved_many, saved.size, DownloadOutput.FOLDER_LABEL)
+            }
+        val openCache =
+            if (ToolMime.outputMime(primary.second) == "application/pdf") {
+                produced.lastOrNull()?.file
+            } else {
+                null
+            }
+        result =
+            ResultState(
+                uri = primary.first,
+                label = label,
+                mime = ToolMime.outputMime(primary.second),
+                cacheFile = openCache,
+            )
+    }
+
+    val storagePermLauncher =
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { _ ->
+            val produced = pendingProducedSave
+            pendingProducedSave = null
+            if (produced != null) {
+                runJob {
+                    persistProducedFiles(produced)
+                }
+            }
+        }
+
     suspend fun saveProduced(tool: DocTool, input: ToolInput, params: ToolParams) {
         val cancel = cancelHandle ?: return
         runner.run(tool, input, params, cancel, progressListener)
             .onFailure { fail(it.message ?: "failed") }
             .onSuccess { produced ->
-                val saved = mutableListOf<Pair<Uri, String>>()
-                val taken = mutableSetOf<String>()
-                for (p in produced) {
-                    val name = OutputNames.unique(p.publicName, taken)
-                    taken.add(name)
-                    val uri =
-                        DownloadOutput.save(context, p.file, name, p.mime)
-                            .getOrElse {
-                                fail(it.message ?: "save")
-                                return
-                            }
-                    saved.add(uri to name)
-                }
-                if (saved.isEmpty()) {
-                    fail(context.getString(R.string.empty_selection))
-                    return
-                }
-                val primary = saved.last()
-                val label =
-                    if (saved.size == 1) {
-                        context.getString(R.string.saved_to, "${DownloadOutput.FOLDER_LABEL}/${primary.second}")
-                    } else {
-                        context.getString(R.string.saved_many, saved.size, DownloadOutput.FOLDER_LABEL)
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                    val granted =
+                        ContextCompat.checkSelfPermission(
+                            context,
+                            Manifest.permission.WRITE_EXTERNAL_STORAGE,
+                        ) == PackageManager.PERMISSION_GRANTED
+                    if (!granted && !storagePermissionRequested) {
+                        storagePermissionRequested = true
+                        pendingProducedSave = produced
+                        withContext(Dispatchers.Main) {
+                            storagePermLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                        }
+                        return
                     }
-                val openCache =
-                    if (ToolMime.outputMime(primary.second) == "application/pdf") {
-                        produced.lastOrNull()?.file
-                    } else {
-                        null
-                    }
-                result =
-                    ResultState(
-                        uri = primary.first,
-                        label = label,
-                        mime = ToolMime.outputMime(primary.second),
-                        cacheFile = openCache,
-                    )
+                }
+                persistProducedFiles(produced)
             }
     }
 
@@ -482,6 +548,8 @@ fun DocappRoot(onPersistUri: (Uri) -> Unit) {
                         ViewerScreen(
                             workFile = file,
                             mime = mime,
+                            displayName = displayName,
+                            engine = engine,
                             onVisiblePage = { visiblePage = it },
                         )
                     }
@@ -584,14 +652,52 @@ fun DocappRoot(onPersistUri: (Uri) -> Unit) {
         onPickStamp = { pickStampImage.launch(arrayOf("image/*")) },
         onDownloadModels = {
             scope.launch {
-                models.download { _, _ -> }
-                optDialog = "ocr_opts"
+                busy = true
+                progress = 0f
+                status = context.getString(R.string.download_models)
+                try {
+                    models.download { done, total ->
+                        if (total > 0) {
+                            progress = done.toFloat() / total.toFloat()
+                        }
+                    }.onFailure { fail(it.message ?: "Model download failed") }
+                    if (models.ready()) {
+                        optDialog = "ocr_opts"
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    fail(e.message ?: "Model download failed")
+                } finally {
+                    busy = false
+                    status = ""
+                    progress = 0f
+                }
             }
         },
         onDownloadHandwriting = {
             scope.launch {
-                models.downloadHandwriting { _, _ -> }
-                optDialog = "ocr_opts"
+                busy = true
+                progress = 0f
+                status = context.getString(R.string.download_handwriting_model)
+                try {
+                    models.downloadHandwriting { done, total ->
+                        if (total > 0) {
+                            progress = done.toFloat() / total.toFloat()
+                        }
+                    }.onFailure { fail(it.message ?: "Model download failed") }
+                    if (models.handwritingReady()) {
+                        optDialog = "ocr_opts"
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    fail(e.message ?: "Model download failed")
+                } finally {
+                    busy = false
+                    status = ""
+                    progress = 0f
+                }
             }
         },
         onConfirm = { key ->

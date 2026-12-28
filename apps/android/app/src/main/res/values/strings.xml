@@ -63,4 +63,9 @@
     <string name="editable">Editable</string>
     <string name="make_searchable">Make searchable</string>
     <string name="copy_text">Copy text</string>
+    <string name="preparing_preview">Preparing preview…</string>
+    <string name="preview_failed">Could not prepare a preview for this document.</string>
+    <string name="image_decode_failed">Could not display this image.</string>
+    <string name="pdf_open_failed">Could not open this PDF. It may be corrupt, encrypted, or unsupported.</string>
+    <string name="page_render_failed">Could not display this page.</string>
 </resources>

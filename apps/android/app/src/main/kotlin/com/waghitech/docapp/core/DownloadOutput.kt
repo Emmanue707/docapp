@@ -2,11 +2,13 @@ package com.waghitech.docapp.core
 
 import android.content.ContentValues
 import android.content.Context
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import java.io.File
+import java.io.IOException
 
 object DownloadOutput {
     const val FOLDER_LABEL = "Download/Docapp"
@@ -42,28 +44,64 @@ object DownloadOutput {
                 resolver.update(uri, values, null, null)
                 uri
             } else {
-                @Suppress("DEPRECATION")
-                val root =
-                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-                val dir = File(root, "Docapp")
-                if (!dir.exists()) {
-                    dir.mkdirs()
-                }
-                val target = File(dir, name)
-                source.copyTo(target, overwrite = true)
-                val values =
-                    ContentValues().apply {
-                        put(MediaStore.MediaColumns.DISPLAY_NAME, name)
-                        put(MediaStore.MediaColumns.MIME_TYPE, mime)
-                        @Suppress("DEPRECATION")
-                        put(MediaStore.MediaColumns.DATA, target.absolutePath)
+                val granted =
+                    context.checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) ==
+                        PackageManager.PERMISSION_GRANTED
+                if (granted) {
+                    try {
+                        return@runCatching saveLegacyPublicDownloads(context, source, name, mime)
+                    } catch (_: SecurityException) {
+                    } catch (_: IOException) {
                     }
-                val uri =
-                    resolver.insert(MediaStore.Files.getContentUri("external"), values)
-                        ?: Uri.fromFile(target)
-                uri
+                }
+                saveLegacyAppDownloads(context, source, name)
             }
         }
+
+    private fun saveLegacyPublicDownloads(
+        context: Context,
+        source: File,
+        name: String,
+        mime: String,
+    ): Uri {
+        val resolver = context.contentResolver
+        @Suppress("DEPRECATION")
+        val root =
+            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+        val dir = File(root, "Docapp")
+        if (!dir.exists()) {
+            dir.mkdirs()
+        }
+        val target = File(dir, name)
+        source.copyTo(target, overwrite = true)
+        val values =
+            ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+                put(MediaStore.MediaColumns.MIME_TYPE, mime)
+                @Suppress("DEPRECATION")
+                put(MediaStore.MediaColumns.DATA, target.absolutePath)
+            }
+        return resolver.insert(MediaStore.Files.getContentUri("external"), values)
+            ?: Uri.fromFile(target)
+    }
+
+    private fun saveLegacyAppDownloads(
+        context: Context,
+        source: File,
+        name: String,
+    ): Uri {
+        val dir =
+            File(
+                context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: context.filesDir,
+                "Docapp",
+            )
+        if (!dir.exists()) {
+            dir.mkdirs()
+        }
+        val target = File(dir, name)
+        source.copyTo(target, overwrite = true)
+        return Uri.fromFile(target)
+    }
 
     fun saveText(
         context: Context,
