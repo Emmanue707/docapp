@@ -1,6 +1,9 @@
 package com.waghitech.docapp.ui
 
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import androidx.exifinterface.media.ExifInterface
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
@@ -61,12 +64,92 @@ fun ViewerScreen(
     }
 }
 
+private const val MAX_IMAGE_DIMENSION = 2048
+
+private fun decodeImageBitmap(file: File): Bitmap? {
+    val path = file.absolutePath
+    val bounds =
+        BitmapFactory.Options().apply {
+            inJustDecodeBounds = true
+        }
+    BitmapFactory.decodeFile(path, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+        return null
+    }
+    val options =
+        BitmapFactory.Options().apply {
+            inJustDecodeBounds = false
+            inSampleSize = imageSampleSize(bounds.outWidth, bounds.outHeight, MAX_IMAGE_DIMENSION)
+        }
+    val decoded = BitmapFactory.decodeFile(path, options) ?: return null
+    return applyExifOrientation(decoded, path)
+}
+
+private fun imageSampleSize(width: Int, height: Int, maxDim: Int): Int {
+    var sample = 1
+    var w = width
+    var h = height
+    while (w / sample > maxDim || h / sample > maxDim) {
+        sample *= 2
+    }
+    return sample.coerceAtLeast(1)
+}
+
+private fun applyExifOrientation(bitmap: Bitmap, path: String): Bitmap {
+    val exif =
+        try {
+            ExifInterface(path)
+        } catch (_: Exception) {
+            return bitmap
+        }
+    val orientation =
+        exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+    if (orientation == ExifInterface.ORIENTATION_NORMAL) {
+        return bitmap
+    }
+    val matrix = Matrix()
+    when (orientation) {
+        ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.setScale(-1f, 1f)
+        ExifInterface.ORIENTATION_ROTATE_180 -> matrix.setRotate(180f)
+        ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.setScale(1f, -1f)
+        ExifInterface.ORIENTATION_TRANSPOSE -> {
+            matrix.setRotate(90f)
+            matrix.postScale(-1f, 1f)
+        }
+        ExifInterface.ORIENTATION_ROTATE_90 -> matrix.setRotate(90f)
+        ExifInterface.ORIENTATION_TRANSVERSE -> {
+            matrix.setRotate(-90f)
+            matrix.postScale(-1f, 1f)
+        }
+        ExifInterface.ORIENTATION_ROTATE_270 -> matrix.setRotate(-90f)
+        else -> return bitmap
+    }
+    return Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+}
+
 @Composable
 private fun ImageViewer(file: File) {
     var scale by remember { mutableFloatStateOf(1f) }
     var offsetX by remember { mutableFloatStateOf(0f) }
     var offsetY by remember { mutableFloatStateOf(0f) }
-    val bitmap = remember(file) { BitmapFactory.decodeFile(file.absolutePath) }
+    var bitmap by remember(file) { mutableStateOf<Bitmap?>(null) }
+    var loading by remember(file) { mutableStateOf(true) }
+    var decodeFailed by remember(file) { mutableStateOf(false) }
+    LaunchedEffect(file) {
+        loading = true
+        decodeFailed = false
+        bitmap = null
+        val decoded =
+            withContext(Dispatchers.IO) {
+                decodeImageBitmap(file)
+            }
+        loading = false
+        if (decoded == null) {
+            decodeFailed = true
+        } else {
+            bitmap = decoded
+        }
+    }
     val transformState =
         rememberTransformableState { zoom, pan, _ ->
             scale = (scale * zoom).coerceIn(1f, 6f)
@@ -80,26 +163,39 @@ private fun ImageViewer(file: File) {
                 .transformable(transformState),
         contentAlignment = Alignment.Center,
     ) {
-        if (bitmap != null) {
-            Image(
-                bitmap = bitmap.asImageBitmap(),
-                contentDescription = null,
-                modifier =
-                    Modifier.graphicsLayer {
-                        scaleX = scale
-                        scaleY = scale
-                        translationX = offsetX
-                        translationY = offsetY
-                    },
-                contentScale = ContentScale.Fit,
-            )
-        } else {
-            Text(
-                text = stringResource(R.string.image_decode_failed),
-                style = MaterialTheme.typography.bodyLarge,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(24.dp),
-            )
+        when {
+            loading ->
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth(0.6f))
+                    Text(
+                        stringResource(R.string.working),
+                        modifier = Modifier.padding(top = 16.dp),
+                    )
+                }
+            decodeFailed ->
+                Text(
+                    text = stringResource(R.string.image_decode_failed),
+                    style = MaterialTheme.typography.bodyLarge,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(24.dp),
+                )
+            else -> {
+                val bmp = bitmap
+                if (bmp != null) {
+                Image(
+                    bitmap = bmp.asImageBitmap(),
+                    contentDescription = null,
+                    modifier =
+                        Modifier.graphicsLayer {
+                            scaleX = scale
+                            scaleY = scale
+                            translationX = offsetX
+                            translationY = offsetY
+                        },
+                    contentScale = ContentScale.Fit,
+                )
+                }
+            }
         }
     }
 }
@@ -164,7 +260,12 @@ private fun OfficePreviewViewer(
                     modifier = Modifier.padding(24.dp),
                 )
             }
-        previewPdf != null -> PdfViewer(previewPdf!!, onVisiblePage)
+        else -> {
+            val pdf = previewPdf
+            if (pdf != null) {
+                PdfViewer(pdf, onVisiblePage)
+            }
+        }
     }
 }
 
@@ -197,19 +298,15 @@ private fun PdfViewer(
     DisposableEffect(helper) {
         onDispose { helper.close() }
     }
-    val bitmaps = remember { mutableStateMapOf<Int, android.graphics.Bitmap>() }
-    val pageErrors = remember { mutableStateMapOf<Int, String>() }
-    var loading by remember { mutableStateOf(false) }
+    val bitmaps = remember(file) { mutableStateMapOf<Int, Bitmap>() }
+    val pageErrors = remember(file) { mutableStateMapOf<Int, String>() }
+    var loadingPages by remember(file) { mutableStateOf(setOf<Int>()) }
     val listState = rememberLazyListState()
     LaunchedEffect(listState.firstVisibleItemIndex) {
         val page = listState.firstVisibleItemIndex + 1
         onVisiblePage(page)
     }
-    Column(modifier = Modifier.fillMaxSize()) {
-        if (loading) {
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-        }
-        LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
+    LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
             itemsIndexed((0 until helper.pageCount).toList(), key = { i, _ -> i }) { index, _ ->
                 var scale by remember(index) { mutableFloatStateOf(1f) }
                 val transformState =
@@ -217,7 +314,7 @@ private fun PdfViewer(
                         scale = (scale * zoom).coerceIn(1f, 4f)
                     }
                 LaunchedEffect(index, widthPx, scale) {
-                    loading = true
+                    loadingPages = loadingPages + index
                     try {
                         val bmp =
                             withContext(Dispatchers.Default) {
@@ -229,7 +326,7 @@ private fun PdfViewer(
                         pageErrors[index] = e.message ?: context.getString(R.string.page_render_failed)
                         bitmaps.remove(index)
                     } finally {
-                        loading = false
+                        loadingPages = loadingPages - index
                     }
                 }
                 val bmp = bitmaps[index]
@@ -257,6 +354,10 @@ private fun PdfViewer(
                                 textAlign = TextAlign.Center,
                                 modifier = Modifier.padding(16.dp),
                             )
+                        loadingPages.contains(index) ->
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                LinearProgressIndicator(modifier = Modifier.fillMaxWidth(0.5f))
+                            }
                         else ->
                             Text(
                                 stringResource(R.string.working),
@@ -266,5 +367,4 @@ private fun PdfViewer(
                 }
             }
         }
-    }
 }
