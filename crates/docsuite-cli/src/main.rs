@@ -14,10 +14,11 @@ use docsuite_core::CancelToken;
 use docsuite_ocr::open_recognizer;
 use docsuite_ocr::predict_type;
 use docsuite_pdf::{
-    CertKeyType, DigitalSignOptions, ImagePageFit, NewCertParams, PageRanges, Pdf, PdfSubFilter,
-    Rgb, SignatureReport, SignatureStamp, add_image, add_text, crop, delete_pages,
-    generate_self_signed, load_identity_from_p12, merge, pdf_info, reorder, rotate, sign_pdf_path,
-    split, split_every, verify_pdf_bytes, visible_signature, write_cert_output,
+    CertKeyType, CompressOptions, CompressPreset, DigitalSignOptions, ImagePageFit, NewCertParams,
+    PageRanges, Pdf, PdfSubFilter, Rgb, SignatureReport, SignatureStamp, add_image, add_text,
+    compress_pdf, crop, delete_pages, generate_self_signed, load_identity_from_p12, merge,
+    pdf_info, reorder, rotate, sign_pdf_path, split, split_every, verify_pdf_bytes,
+    visible_signature, write_cert_output,
 };
 use util::{
     ensure_output, ensure_output_dir, field_type_label, parse_order, parse_pages, parse_rect,
@@ -39,6 +40,7 @@ enum Commands {
     Split(SplitCmd),
     Merge(MergeCmd),
     Rotate(RotateCmd),
+    Compress(CompressCmd),
     Crop(CropCmd),
     Reorder(ReorderCmd),
     Delete(DeleteCmd),
@@ -99,6 +101,21 @@ struct RotateCmd {
     degrees: i32,
     #[arg(short, long)]
     output: PathBuf,
+    #[command(flatten)]
+    force: ForceOpt,
+}
+
+#[derive(Args)]
+struct CompressCmd {
+    input: PathBuf,
+    #[arg(short, long)]
+    output: PathBuf,
+    #[arg(
+        long,
+        value_parser = ["light", "balanced", "maximum"],
+        default_value = "balanced"
+    )]
+    preset: String,
     #[command(flatten)]
     force: ForceOpt,
 }
@@ -352,6 +369,7 @@ fn main() -> Result<()> {
         Commands::Split(cmd) => cmd_split(cmd, cli.quiet),
         Commands::Merge(cmd) => cmd_merge(cmd, cli.quiet),
         Commands::Rotate(cmd) => cmd_rotate(cmd, cli.quiet),
+        Commands::Compress(cmd) => cmd_compress(cmd, cli.quiet),
         Commands::Crop(cmd) => cmd_crop(cmd, cli.quiet),
         Commands::Reorder(cmd) => cmd_reorder(cmd, cli.quiet),
         Commands::Delete(cmd) => cmd_delete(cmd, cli.quiet),
@@ -463,6 +481,58 @@ fn cmd_rotate(cmd: RotateCmd, quiet: bool) -> Result<()> {
             rotate(pdf, &pages, cmd.degrees, cancel, progress).map_err(|e| anyhow::anyhow!("{e}"))
         },
     )
+}
+
+fn parse_compress_preset(s: &str) -> Result<CompressPreset> {
+    match s {
+        "light" => Ok(CompressPreset::Light),
+        "balanced" => Ok(CompressPreset::Balanced),
+        "maximum" => Ok(CompressPreset::Maximum),
+        other => bail!("unknown preset '{other}'"),
+    }
+}
+
+fn format_bytes(n: u64) -> String {
+    if n >= 1_048_576 {
+        format!("{:.2} MB", n as f64 / 1_048_576.0)
+    } else if n >= 1024 {
+        format!("{:.1} KB", n as f64 / 1024.0)
+    } else {
+        format!("{n} bytes")
+    }
+}
+
+fn cmd_compress(cmd: CompressCmd, quiet: bool) -> Result<()> {
+    ensure_output(&cmd.output, &[cmd.input.as_path()], cmd.force.force)?;
+    let preset = parse_compress_preset(&cmd.preset)?;
+    let cancel = CancelToken::new();
+    let progress = progress_sink(quiet);
+    let mut pdf = load_pdf(&cmd.input)?;
+    let report = compress_pdf(&mut pdf, &CompressOptions { preset }, &cancel, &progress)
+        .map_err(|e| anyhow::anyhow!("{e}"))?;
+    pdf.save(&cmd.output).context("save pdf")?;
+    if !quiet {
+        let saved_pct = if report.original_bytes > 0 {
+            (report
+                .original_bytes
+                .saturating_sub(report.compressed_bytes)) as f64
+                / report.original_bytes as f64
+                * 100.0
+        } else {
+            0.0
+        };
+        println!(
+            "size: {} -> {} ({:.1}% saved)",
+            format_bytes(report.original_bytes),
+            format_bytes(report.compressed_bytes),
+            saved_pct
+        );
+        println!(
+            "images re-encoded: {}, streams compressed: {}",
+            report.images_reencoded, report.streams_compressed
+        );
+    }
+    Ok(())
 }
 
 fn cmd_crop(cmd: CropCmd, quiet: bool) -> Result<()> {

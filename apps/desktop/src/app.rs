@@ -71,6 +71,7 @@ pub struct DocApp {
     home_active: bool,
     pending_drop_tool: Option<DocTool>,
     pending_tool_result: Option<PathBuf>,
+    tool_run_detail: Arc<std::sync::Mutex<Option<String>>>,
     pub(crate) screenshot_path: Option<PathBuf>,
     screenshot_frames: u32,
 }
@@ -129,6 +130,7 @@ impl Default for DocApp {
             home_active: true,
             pending_drop_tool: None,
             pending_tool_result: None,
+            tool_run_detail: Arc::new(std::sync::Mutex::new(None)),
             screenshot_path: None,
             screenshot_frames: 0,
         }
@@ -396,8 +398,12 @@ impl DocApp {
         models_dir: PathBuf,
     ) {
         self.pending_tool_result = Some(output.clone());
+        if let Ok(mut g) = self.tool_run_detail.lock() {
+            *g = None;
+        }
+        let detail_cap = Arc::clone(&self.tool_run_detail);
         self.run_bg("tool", move |cancel, progress| {
-            tools::run_tool(
+            let detail = tools::run_tool(
                 tool,
                 &inputs,
                 &output,
@@ -406,6 +412,9 @@ impl DocApp {
                 &cancel,
                 &progress,
             )?;
+            if let Ok(mut g) = detail_cap.lock() {
+                *g = detail;
+            }
             Ok(())
         });
     }
@@ -424,8 +433,10 @@ impl DocApp {
             match res {
                 Ok(()) => {
                     if let Some(path) = self.pending_tool_result.take() {
+                        let detail = self.tool_run_detail.lock().ok().and_then(|g| g.clone());
+                        let message = detail.unwrap_or_else(|| "done —".to_owned());
                         self.result_banner = Some(ResultBanner {
-                            message: "done —".to_owned(),
+                            message,
                             path: Some(path),
                             error: false,
                         });

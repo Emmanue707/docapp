@@ -4,6 +4,7 @@ extern crate lopdf;
 mod annotate;
 mod cert_new;
 mod cms_builder;
+mod compress;
 mod crop;
 mod digital_sign;
 mod image_pdf;
@@ -33,6 +34,7 @@ pub use cert_new::{
     CertKeyType, GeneratedCert, NewCertParams, generate_self_signed, write_cert_output,
 };
 pub use cms_builder::PdfSubFilter;
+pub use compress::{CompressOptions, CompressPreset, CompressReport, compress_pdf};
 pub use crop::{PdfRect, crop};
 pub use digital_sign::{sign_pdf_incremental, sign_pdf_path};
 pub use image_pdf::{ImagePageFit, pdf_from_image_bytes, pdf_from_image_file};

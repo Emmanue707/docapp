@@ -57,8 +57,8 @@ android {
         applicationId = "com.waghitech.docapp"
         minSdk = 26
         targetSdk = 35
-        versionCode = 6
-        versionName = "0.1.5"
+        versionCode = 7
+        versionName = "0.1.6"
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
         }
@@ -150,6 +150,7 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    implementation("androidx.exifinterface:exifinterface:1.3.7")
     implementation("net.java.dev.jna:jna:5.15.0@aar")
     testImplementation("junit:junit:4.13.2")
     testImplementation("androidx.test:core:1.6.1")

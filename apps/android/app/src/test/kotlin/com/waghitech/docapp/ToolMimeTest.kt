@@ -20,6 +20,23 @@ class ToolMimeTest {
     }
 
     @Test
+    fun compress_single_pdf_mime() {
+        assertArrayEquals(arrayOf("application/pdf"), ToolMime.openTypes(DocTool.Compress))
+    }
+
+    @Test
+    fun home_tools_include_compress() {
+        assertTrue(ToolMime.homeTools().contains(DocTool.Compress))
+    }
+
+    @Test
+    fun camera_ocr_home_tool_and_mime() {
+        assertTrue(ToolMime.homeTools().contains(DocTool.CameraOcr))
+        assertArrayEquals(arrayOf("image/*"), ToolMime.openTypes(DocTool.CameraOcr))
+        assertEquals("tool_camera_ocr", ToolMime.testTag(DocTool.CameraOcr))
+    }
+
+    @Test
     fun test_tag_slug() {
         assertEquals("tool_pdf_word", ToolMime.testTag(DocTool.PdfToWord))
         assertEquals("tool_merge", ToolMime.testTag(DocTool.Merge))

@@ -1,12 +1,14 @@
 package com.waghitech.docapp
 
 import android.Manifest
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.util.Log
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
@@ -21,7 +23,10 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -40,6 +45,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.waghitech.docapp.core.CameraOcrText
 import com.waghitech.docapp.core.DocEngine
 import com.waghitech.docapp.core.DownloadOutput
 import com.waghitech.docapp.core.ModelDownloader
@@ -47,14 +53,21 @@ import com.waghitech.docapp.core.OutputNames
 import com.waghitech.docapp.core.ProducedFile
 import com.waghitech.docapp.core.RecentEntry
 import com.waghitech.docapp.core.RecentStore
+import com.waghitech.docapp.core.ScanBitmapProcessor
+import com.waghitech.docapp.core.ScanCrop
+import com.waghitech.docapp.core.ScanFiles
+import com.waghitech.docapp.core.ScanPage
+import com.waghitech.docapp.core.ScanSessionOps
 import com.waghitech.docapp.core.ToolInput
 import com.waghitech.docapp.core.ToolMime
 import com.waghitech.docapp.core.ToolParams
 import com.waghitech.docapp.core.ToolRunner
 import com.waghitech.docapp.core.UriFiles
+import com.waghitech.docapp.ui.CameraOcrScreen
 import com.waghitech.docapp.ui.DocTool
 import com.waghitech.docapp.ui.HomeScreen
 import com.waghitech.docapp.ui.ResultCard
+import com.waghitech.docapp.ui.ScanReviewScreen
 import com.waghitech.docapp.ui.SavedOutput
 import com.waghitech.docapp.ui.ToolsSheet
 import com.waghitech.docapp.ui.ViewerScreen
@@ -70,6 +83,14 @@ import uniffi.docsuite_ffi.ProgressListener
 private sealed interface Screen {
     data object Home : Screen
     data object Viewer : Screen
+    data object ScanReview : Screen
+    data object CameraOcr : Screen
+}
+
+private enum class ScanCameraMode {
+    FirstPage,
+    AddPage,
+    CameraOcr,
 }
 
 private data class QueuedTool(
@@ -125,6 +146,7 @@ fun DocappRoot(
     var signReason by remember { mutableStateOf("") }
     var rangeText by remember { mutableStateOf("1") }
     var rotateDegrees by remember { mutableStateOf("90") }
+    var compressPreset by remember { mutableStateOf("balanced") }
     var reorderText by remember { mutableStateOf("") }
     var addTextValue by remember { mutableStateOf("") }
     var wordEditable by remember { mutableStateOf(false) }
@@ -132,6 +154,16 @@ fun DocappRoot(
     var mergeWith by remember { mutableStateOf<List<File>>(emptyList()) }
     var storagePermissionRequested by remember { mutableStateOf(false) }
     var pendingProducedSave by remember { mutableStateOf<List<ProducedFile>?>(null) }
+    var scanPages by remember { mutableStateOf<List<ScanPage>>(emptyList()) }
+    var scanSelected by remember { mutableIntStateOf(0) }
+    var scanCameraMode by remember { mutableStateOf<ScanCameraMode?>(null) }
+    var pendingCapture by remember { mutableStateOf<File?>(null) }
+    var cameraOcrPage by remember { mutableStateOf<ScanPage?>(null) }
+    var cameraOcrCropEnabled by remember { mutableStateOf(false) }
+    var cameraOcrText by remember { mutableStateOf("") }
+    var cameraOcrShowEmpty by remember { mutableStateOf(false) }
+    var pendingCameraOcrExtract by remember { mutableStateOf(false) }
+    val snackbarHostState = remember { SnackbarHostState() }
 
     fun fail(msg: String) {
         Log.e("Docapp", msg)
@@ -171,6 +203,135 @@ fun DocappRoot(
                 engine.pages(file.absolutePath).onSuccess { pageCount = it }.onFailure { fail(it.message ?: "pages") }
             }
         }
+    }
+
+    fun clearScanSession() {
+        ScanFiles.cleanupPages(scanPages)
+        scanPages = emptyList()
+        scanSelected = 0
+        pendingCapture?.let { file ->
+            ScanFiles.deleteIfEmpty(file)
+            ScanFiles.deleteQuietly(file)
+        }
+        pendingCapture = null
+        scanCameraMode = null
+    }
+
+    fun clearCameraOcrSession() {
+        cameraOcrPage?.let { ScanFiles.cleanupPages(listOf(it)) }
+        cameraOcrPage = null
+        cameraOcrText = ""
+        cameraOcrShowEmpty = false
+        cameraOcrCropEnabled = false
+        pendingCameraOcrExtract = false
+    }
+
+    fun finishCameraOcr() {
+        clearCameraOcrSession()
+        screen = Screen.Home
+    }
+
+    fun finishScanReview() {
+        clearScanSession()
+        screen = Screen.Home
+    }
+
+    fun updateScanPage(index: Int, transform: (ScanPage) -> ScanPage) {
+        if (index !in scanPages.indices) {
+            return
+        }
+        scanPages =
+            scanPages.mapIndexed { i, page ->
+                if (i == index) {
+                    transform(page)
+                } else {
+                    page
+                }
+            }
+    }
+
+    val takePicture =
+        rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+            val file = pendingCapture
+            pendingCapture = null
+            val mode = scanCameraMode
+            scanCameraMode = null
+            if (file == null) {
+                return@rememberLauncherForActivityResult
+            }
+            if (!ok || !file.exists() || file.length() == 0L) {
+                ScanFiles.deleteIfEmpty(file)
+                ScanFiles.deleteQuietly(file)
+                return@rememberLauncherForActivityResult
+            }
+            val page = ScanPage(sourcePath = file.absolutePath)
+            when (mode) {
+                ScanCameraMode.FirstPage -> {
+                    scanPages = listOf(page)
+                    scanSelected = 0
+                    screen = Screen.ScanReview
+                }
+                ScanCameraMode.AddPage -> {
+                    scanPages = scanPages + page
+                    scanSelected = scanPages.lastIndex
+                }
+                ScanCameraMode.CameraOcr -> {
+                    cameraOcrPage?.let { ScanFiles.cleanupPages(listOf(it)) }
+                    cameraOcrPage = page
+                    cameraOcrText = ""
+                    cameraOcrShowEmpty = false
+                    cameraOcrCropEnabled = false
+                    screen = Screen.CameraOcr
+                }
+                null -> ScanFiles.deleteQuietly(file)
+            }
+        }
+
+    fun launchCameraCapture() {
+        val file = ScanFiles.newCameraCapture(context)
+        pendingCapture = file
+        val uri =
+            FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                file,
+            )
+        try {
+            takePicture.launch(uri)
+        } catch (_: ActivityNotFoundException) {
+            ScanFiles.deleteIfEmpty(file)
+            pendingCapture = null
+            scanCameraMode = null
+            fail(context.getString(R.string.camera_unavailable))
+        }
+    }
+
+    val cameraPermLauncher =
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) {
+                launchCameraCapture()
+            } else {
+                scanCameraMode = null
+                fail(context.getString(R.string.camera_permission_denied))
+            }
+        }
+
+    fun requestScanCapture(mode: ScanCameraMode) {
+        scanCameraMode = mode
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            launchCameraCapture()
+        } else {
+            cameraPermLauncher.launch(Manifest.permission.CAMERA)
+        }
+    }
+
+    fun requestCameraOcrCapture(clearExisting: Boolean = false) {
+        if (clearExisting) {
+            clearCameraOcrSession()
+        }
+        requestScanCapture(ScanCameraMode.CameraOcr)
     }
 
     val openDoc =
@@ -377,6 +538,46 @@ fun DocappRoot(
             }
     }
 
+    fun runCameraOcrExtract() {
+        val page = cameraOcrPage ?: return
+        when {
+            !models.ready() -> {
+                pendingCameraOcrExtract = true
+                optDialog = "models"
+                return
+            }
+            handwritingOcr && !models.handwritingReady() -> {
+                pendingCameraOcrExtract = true
+                optDialog = "handwriting_models"
+                return
+            }
+        }
+        pendingCameraOcrExtract = false
+        runJob {
+            val export = File(ScanFiles.cameraDir(context), "ocr-${System.nanoTime()}.jpg")
+            try {
+                withContext(Dispatchers.Default) {
+                    ScanBitmapProcessor.exportPageToJpeg(page, export)
+                }
+                val cancel = cancelHandle ?: return@runJob
+                val text =
+                    engine
+                        .ocr(
+                            export.absolutePath,
+                            models.modelsDir.absolutePath,
+                            handwritingOcr,
+                            cancel,
+                            progressListener,
+                        ).getOrThrow()
+                val normalized = CameraOcrText.normalize(text)
+                cameraOcrText = normalized
+                cameraOcrShowEmpty = CameraOcrText.isEmptyResult(normalized)
+            } finally {
+                export.delete()
+            }
+        }
+    }
+
     suspend fun persistProducedFiles(produced: List<ProducedFile>) {
         val saved = mutableListOf<Pair<Uri, String>>()
         val taken = mutableSetOf<String>()
@@ -396,11 +597,18 @@ fun DocappRoot(
             return
         }
         val primary = saved.last()
-        val label =
+        val baseLabel =
             if (saved.size == 1) {
                 context.getString(R.string.saved_to, "${DownloadOutput.FOLDER_LABEL}/${primary.second}")
             } else {
                 context.getString(R.string.saved_many, saved.size, DownloadOutput.FOLDER_LABEL)
+            }
+        val detail = produced.lastOrNull()?.detailLine
+        val label =
+            if (detail != null) {
+                "$baseLabel\n$detail"
+            } else {
+                baseLabel
             }
         val openCache =
             if (ToolMime.outputMime(primary.second) == "application/pdf") {
@@ -452,13 +660,50 @@ fun DocappRoot(
             }
     }
 
+    fun exportScanPdf() {
+        if (scanPages.isEmpty() || busy) {
+            return
+        }
+        val sources = scanPages.toList()
+        runJob {
+            val exports = mutableListOf<File>()
+            try {
+                withContext(Dispatchers.Default) {
+                    sources.forEachIndexed { i, page ->
+                        val out =
+                            File(
+                                ScanFiles.scansDir(context),
+                                "export-$i-${System.nanoTime()}.jpg",
+                            )
+                        exports.add(ScanBitmapProcessor.exportPageToJpeg(page, out))
+                    }
+                }
+                val pdfName = OutputNames.scannedPdf()
+                val input = ToolInput(exports, pdfName, "image/jpeg")
+                saveProduced(DocTool.ScanToPdf, input, ToolParams.None)
+                ScanFiles.cleanupPages(sources)
+                scanPages = emptyList()
+                scanSelected = 0
+                screen = Screen.Home
+            } finally {
+                ScanFiles.cleanupFiles(exports)
+            }
+        }
+    }
+
     fun startHomeTool(tool: DocTool) {
-        pendingTool = tool
-        val types = ToolMime.openTypes(tool)
-        if (ToolMime.multiSelect(tool)) {
-            pickMulti.launch(types)
-        } else {
-            pickSingle.launch(types)
+        when (tool) {
+            DocTool.ScanToPdf -> requestScanCapture(ScanCameraMode.FirstPage)
+            DocTool.CameraOcr -> requestCameraOcrCapture()
+            else -> {
+                pendingTool = tool
+                val types = ToolMime.openTypes(tool)
+                if (ToolMime.multiSelect(tool)) {
+                    pickMulti.launch(types)
+                } else {
+                    pickSingle.launch(types)
+                }
+            }
         }
     }
 
@@ -503,31 +748,60 @@ fun DocappRoot(
     }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            if (screen is Screen.Viewer) {
-                TopAppBar(
-                    title = {
-                        Column {
-                            Text(displayName)
-                            if (pageCount > 0) {
-                                Text(stringResource(R.string.page_of, visiblePage, pageCount))
+            when (screen) {
+                Screen.Viewer ->
+                    TopAppBar(
+                        title = {
+                            Column {
+                                Text(displayName)
+                                if (pageCount > 0) {
+                                    Text(stringResource(R.string.page_of, visiblePage, pageCount))
+                                }
                             }
-                        }
-                    },
-                    navigationIcon = {
-                        TextButton(onClick = { screen = Screen.Home }) {
-                            Text(stringResource(R.string.back))
-                        }
-                    },
-                    actions = {
-                        IconButton(onClick = { toolsOpen = true }) {
-                            androidx.compose.material3.Icon(
-                                painter = painterResource(R.drawable.ic_tools),
-                                contentDescription = stringResource(R.string.tools),
-                            )
-                        }
-                    },
-                )
+                        },
+                        navigationIcon = {
+                            TextButton(onClick = { screen = Screen.Home }) {
+                                Text(stringResource(R.string.back))
+                            }
+                        },
+                        actions = {
+                            IconButton(onClick = { toolsOpen = true }) {
+                                androidx.compose.material3.Icon(
+                                    painter = painterResource(R.drawable.ic_tools),
+                                    contentDescription = stringResource(R.string.tools),
+                                )
+                            }
+                        },
+                    )
+                Screen.ScanReview ->
+                    TopAppBar(
+                        title = { Text(stringResource(R.string.scan_review_title)) },
+                        navigationIcon = {
+                            TextButton(onClick = { finishScanReview() }) {
+                                Text(stringResource(R.string.back))
+                            }
+                        },
+                        actions = {
+                            TextButton(
+                                onClick = { exportScanPdf() },
+                                enabled = scanPages.isNotEmpty() && !busy,
+                            ) {
+                                Text(stringResource(R.string.scan_save_pdf))
+                            }
+                        },
+                    )
+                Screen.CameraOcr ->
+                    TopAppBar(
+                        title = { Text(stringResource(R.string.camera_ocr_title)) },
+                        navigationIcon = {
+                            TextButton(onClick = { finishCameraOcr() }) {
+                                Text(stringResource(R.string.back))
+                            }
+                        },
+                    )
+                Screen.Home -> Unit
             }
         },
     ) { pad ->
@@ -551,6 +825,103 @@ fun DocappRoot(
                             displayName = displayName,
                             engine = engine,
                             onVisiblePage = { visiblePage = it },
+                        )
+                    }
+                }
+                Screen.ScanReview ->
+                    ScanReviewScreen(
+                        pages = scanPages,
+                        selectedIndex = scanSelected,
+                        onSelectPage = { scanSelected = it },
+                        onAddPage = { requestScanCapture(ScanCameraMode.AddPage) },
+                        onMoveLeft = {
+                            if (scanSelected > 0) {
+                                scanPages = ScanSessionOps.moveLeft(scanPages, scanSelected)
+                                scanSelected -= 1
+                            }
+                        },
+                        onMoveRight = {
+                            if (scanSelected < scanPages.lastIndex) {
+                                scanPages = ScanSessionOps.moveRight(scanPages, scanSelected)
+                                scanSelected += 1
+                            }
+                        },
+                        onDeletePage = {
+                            if (scanPages.size <= 1) {
+                                return@ScanReviewScreen
+                            }
+                            val removedIndex = scanSelected
+                            val removed = scanPages[removedIndex]
+                            scanPages = ScanSessionOps.removeAt(scanPages, removedIndex)
+                            scanSelected =
+                                ScanSessionOps.selectedAfterRemove(
+                                    scanPages,
+                                    removedIndex,
+                                    removedIndex,
+                                )
+                            ScanFiles.deleteQuietly(removed.sourceFile())
+                        },
+                        onRotate = {
+                            updateScanPage(scanSelected) { it.rotateClockwise() }
+                        },
+                        onResetCrop = {
+                            updateScanPage(scanSelected) { it.copy(crop = ScanCrop.Full) }
+                        },
+                        onCropEdgeDrag = { edge, delta ->
+                            updateScanPage(scanSelected) { page ->
+                                page.copy(
+                                    crop =
+                                        ScanBitmapProcessor.adjustCropEdge(
+                                            page.crop,
+                                            edge,
+                                            delta,
+                                        ),
+                                )
+                            }
+                        },
+                        onFilter = { filter ->
+                            updateScanPage(scanSelected) { it.copy(filter = filter) }
+                        },
+                    )
+                Screen.CameraOcr -> {
+                    val page = cameraOcrPage
+                    if (page != null) {
+                        CameraOcrScreen(
+                            page = page,
+                            cropEnabled = cameraOcrCropEnabled,
+                            onCropEnabled = { cameraOcrCropEnabled = it },
+                            handwriting = handwritingOcr,
+                            onHandwriting = { handwritingOcr = it },
+                            onRotate = {
+                                cameraOcrPage = cameraOcrPage?.rotateClockwise()
+                                cameraOcrShowEmpty = false
+                            },
+                            onResetCrop = {
+                                cameraOcrPage = cameraOcrPage?.copy(crop = ScanCrop.Full)
+                            },
+                            onCropEdgeDrag = { edge, delta ->
+                                val current = cameraOcrPage ?: return@CameraOcrScreen
+                                cameraOcrPage =
+                                    current.copy(
+                                        crop =
+                                            ScanBitmapProcessor.adjustCropEdge(
+                                                current.crop,
+                                                edge,
+                                                delta,
+                                            ),
+                                    )
+                            },
+                            ocrText = cameraOcrText,
+                            onOcrTextChange = { cameraOcrText = it },
+                            showEmptyHint = cameraOcrShowEmpty,
+                            extracting = busy,
+                            onExtract = { runCameraOcrExtract() },
+                            onRetake = { requestCameraOcrCapture(clearExisting = true) },
+                            onCopied = {
+                                scope.launch {
+                                    snackbarHostState.showSnackbar(context.getString(R.string.text_copied))
+                                }
+                            },
                         )
                     }
                 }
@@ -632,6 +1003,8 @@ fun DocappRoot(
         onRange = { rangeText = it },
         rotateDegrees = rotateDegrees,
         onRotateDegrees = { rotateDegrees = it },
+        compressPreset = compressPreset,
+        onCompressPreset = { compressPreset = it },
         reorderText = reorderText,
         onReorder = { reorderText = it },
         addTextValue = addTextValue,
@@ -650,6 +1023,11 @@ fun DocappRoot(
         onPickP12 = { pickSignP12.launch(arrayOf("*/*")) },
         stampImage = stampImage,
         onPickStamp = { pickStampImage.launch(arrayOf("image/*")) },
+        onTakePhotoForOcr = {
+            optDialog = null
+            queued = null
+            requestCameraOcrCapture()
+        },
         onDownloadModels = {
             scope.launch {
                 busy = true
@@ -662,7 +1040,12 @@ fun DocappRoot(
                         }
                     }.onFailure { fail(it.message ?: "Model download failed") }
                     if (models.ready()) {
-                        optDialog = "ocr_opts"
+                        if (pendingCameraOcrExtract) {
+                            optDialog = null
+                            runCameraOcrExtract()
+                        } else {
+                            optDialog = "ocr_opts"
+                        }
                     }
                 } catch (e: CancellationException) {
                     throw e
@@ -687,7 +1070,12 @@ fun DocappRoot(
                         }
                     }.onFailure { fail(it.message ?: "Model download failed") }
                     if (models.handwritingReady()) {
-                        optDialog = "ocr_opts"
+                        if (pendingCameraOcrExtract) {
+                            optDialog = null
+                            runCameraOcrExtract()
+                        } else {
+                            optDialog = "ocr_opts"
+                        }
                     }
                 } catch (e: CancellationException) {
                     throw e
@@ -707,7 +1095,25 @@ fun DocappRoot(
                 return@optionDialogs
             }
             optDialog = null
-            val params = paramsFromDialog(key, q, q.pageCount, rangeText, rotateDegrees, reorderText, addTextValue, wordEditable, handwritingOcr, signName, signReason, signP12, signPassword, stampImage, visiblePage)
+            val params =
+                paramsFromDialog(
+                    key,
+                    q,
+                    q.pageCount,
+                    rangeText,
+                    rotateDegrees,
+                    compressPreset,
+                    reorderText,
+                    addTextValue,
+                    wordEditable,
+                    handwritingOcr,
+                    signName,
+                    signReason,
+                    signP12,
+                    signPassword,
+                    stampImage,
+                    visiblePage,
+                )
             if (params == null) {
                 fail(context.getString(R.string.missing_options))
                 return@optionDialogs
@@ -743,6 +1149,7 @@ private fun promptOptions(
         when (tool) {
             DocTool.Split -> "split_opts"
             DocTool.Rotate -> "rotate_opts"
+            DocTool.Compress -> "compress_opts"
             DocTool.Delete -> "delete_opts"
             DocTool.Reorder -> "reorder_opts"
             DocTool.Crop -> "crop_opts"
@@ -753,6 +1160,8 @@ private fun promptOptions(
             DocTool.Ocr -> "ocr_opts"
             DocTool.Merge,
             DocTool.ImagesToPdf,
+            DocTool.ScanToPdf,
+            DocTool.CameraOcr,
             -> "run_merge"
             DocTool.OdtToWord,
             DocTool.WordToOdt,
@@ -774,6 +1183,7 @@ private fun paramsFromDialog(
     pageCount: Int,
     rangeText: String,
     rotateDegrees: String,
+    compressPreset: String,
     reorderText: String,
     addText: String,
     wordEditable: Boolean,
@@ -792,6 +1202,14 @@ private fun paramsFromDialog(
             val deg = rotateDegrees.toIntOrNull() ?: return null
             ToolParams.Rotate(deg, rangeText.ifBlank { null }, pageCount)
         }
+        "compress_opts" ->
+            ToolParams.Compress(
+                when (compressPreset) {
+                    "light" -> uniffi.docsuite_ffi.CompressPresetFfi.LIGHT
+                    "maximum" -> uniffi.docsuite_ffi.CompressPresetFfi.MAXIMUM
+                    else -> uniffi.docsuite_ffi.CompressPresetFfi.BALANCED
+                },
+            )
         "delete_opts" -> ToolParams.Delete(rangeText, pageCount)
         "reorder_opts" -> ToolParams.Reorder(reorderText, pageCount)
         "crop_opts" -> ToolParams.Crop(visiblePage.coerceAtLeast(1), ToolRunner.defaultCropRect())
@@ -830,6 +1248,8 @@ private fun optionDialogs(
     onRange: (String) -> Unit,
     rotateDegrees: String,
     onRotateDegrees: (String) -> Unit,
+    compressPreset: String,
+    onCompressPreset: (String) -> Unit,
     reorderText: String,
     onReorder: (String) -> Unit,
     addTextValue: String,
@@ -848,6 +1268,7 @@ private fun optionDialogs(
     onPickP12: () -> Unit,
     stampImage: File?,
     onPickStamp: () -> Unit,
+    onTakePhotoForOcr: () -> Unit,
     onDownloadModels: () -> Unit,
     onDownloadHandwriting: () -> Unit,
     onConfirm: (String) -> Unit,
@@ -880,6 +1301,30 @@ private fun optionDialogs(
                     label = { Text(stringResource(R.string.page_ranges_optional)) },
                     modifier = Modifier.fillMaxWidth(),
                 )
+            }
+        "compress_opts" ->
+            columnOptionDialog(
+                title = stringResource(R.string.compress),
+                onDismiss = onDismiss,
+                onConfirm = { onConfirm("compress_opts") },
+            ) {
+                Text(stringResource(R.string.compress_preset))
+                listOf(
+                    "light" to stringResource(R.string.preset_light),
+                    "balanced" to stringResource(R.string.preset_balanced),
+                    "maximum" to stringResource(R.string.preset_maximum),
+                ).forEach { (id, label) ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                    ) {
+                        RadioButton(
+                            selected = compressPreset == id,
+                            onClick = { onCompressPreset(id) },
+                        )
+                        Text(label, modifier = Modifier.padding(start = 4.dp))
+                    }
+                }
             }
         "delete_opts" ->
             textOptionDialog(
@@ -932,6 +1377,9 @@ private fun optionDialogs(
                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     Checkbox(checked = handwritingOcr, onCheckedChange = onHandwriting)
                     Text(stringResource(R.string.handwriting_ocr))
+                }
+                TextButton(onClick = onTakePhotoForOcr) {
+                    Text(stringResource(R.string.camera_ocr_take_photo))
                 }
             }
         "stamp_image_pick" ->

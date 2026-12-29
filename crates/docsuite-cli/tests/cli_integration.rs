@@ -147,5 +147,27 @@ fn cli_info_and_split() {
     assert!(detect.status.success());
     assert!(String::from_utf8_lossy(&detect.stdout).starts_with("date"));
 
+    let compressed = dir.join("compressed.pdf");
+    let compress = Command::new(bin)
+        .args([
+            "compress",
+            pdf_path.to_str().unwrap(),
+            "-o",
+            compressed.to_str().unwrap(),
+            "--preset",
+            "balanced",
+            "--force",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        compress.status.success(),
+        "{}",
+        String::from_utf8_lossy(&compress.stderr)
+    );
+    assert!(compressed.exists());
+    let out = String::from_utf8_lossy(&compress.stdout);
+    assert!(out.contains("size:"));
+
     let _ = std::fs::remove_dir_all(&dir);
 }

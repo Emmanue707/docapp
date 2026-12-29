@@ -96,6 +96,26 @@ pub fn paint_tool_icon(
                 stroke,
             );
         }
+        crate::tools::DocTool::Compress => {
+            let doc = s.shrink2(egui::vec2(4.0, 10.0));
+            painter.rect_stroke(doc, 2.0, stroke, egui::StrokeKind::Outside);
+            let mid = doc.center().y;
+            for dx in [-8.0f32, 0.0, 8.0] {
+                let c = egui::pos2(doc.center().x + dx, mid);
+                painter.line_segment(
+                    [egui::pos2(c.x, c.y - 6.0), egui::pos2(c.x, c.y + 4.0)],
+                    stroke,
+                );
+                painter.line_segment(
+                    [egui::pos2(c.x - 3.0, c.y + 1.0), egui::pos2(c.x, c.y + 4.0)],
+                    stroke,
+                );
+                painter.line_segment(
+                    [egui::pos2(c.x + 3.0, c.y + 1.0), egui::pos2(c.x, c.y + 4.0)],
+                    stroke,
+                );
+            }
+        }
         crate::tools::DocTool::Delete => {
             let body = egui::Rect::from_center_size(
                 egui::pos2(s.center().x, s.center().y + 4.0),

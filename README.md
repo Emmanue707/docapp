@@ -28,6 +28,9 @@ OCR models download on first use (`docapp models fetch`, or the button in the ap
 | DOCX/ODT → PNG (via PDF + pdfium) | Done (CLI/desktop) |
 | Word/ODT → PDF (Android FFI) | Done (Typst in APK) |
 | PDF → Word (exact-look & editable) | Done |
+| Offline PDF compression (CLI, desktop, Android) | Done |
+| Offline camera document scanner → PDF (Android) | Done |
+| Offline camera OCR → copyable text (Android) | Done |
 
 ## Architecture
 
