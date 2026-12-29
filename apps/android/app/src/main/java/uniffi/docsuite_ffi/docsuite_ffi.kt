@@ -801,6 +801,12 @@ internal open class UniffiVTableCallbackInterfaceProgressListener(
 
 
 
+
+
+
+
+
+
 // A JNA Library to expose the extern-C FFI definitions.
 // This is an implementation detail which will be called internally by the public API.
 
@@ -831,6 +837,8 @@ internal interface UniffiLib : Library {
     ): Unit
     fun uniffi_docsuite_ffi_fn_init_callback_vtable_progresslistener(`vtable`: UniffiVTableCallbackInterfaceProgressListener,
     ): Unit
+    fun uniffi_docsuite_ffi_fn_func_compress_pdf_ffi(`path`: RustBuffer.ByValue,`output`: RustBuffer.ByValue,`preset`: RustBuffer.ByValue,`cancel`: Pointer,`progress`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     fun uniffi_docsuite_ffi_fn_func_crop_pages(`path`: RustBuffer.ByValue,`pages`: RustBuffer.ByValue,`rect`: RustBuffer.ByValue,`expand`: Byte,`output`: RustBuffer.ByValue,`cancel`: Pointer,`progress`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     fun uniffi_docsuite_ffi_fn_func_delete_pages_ffi(`path`: RustBuffer.ByValue,`pages`: RustBuffer.ByValue,`output`: RustBuffer.ByValue,`cancel`: Pointer,`progress`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -844,6 +852,8 @@ internal interface UniffiLib : Library {
     fun uniffi_docsuite_ffi_fn_func_detection_model_url(uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_docsuite_ffi_fn_func_docx_to_odt(`path`: RustBuffer.ByValue,`out`: RustBuffer.ByValue,`cancel`: Pointer,`progress`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    fun uniffi_docsuite_ffi_fn_func_docx_to_pdf(`path`: RustBuffer.ByValue,`out`: RustBuffer.ByValue,`cancel`: Pointer,`progress`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     fun uniffi_docsuite_ffi_fn_func_extract_text_layer(`path`: RustBuffer.ByValue,`page`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -864,6 +874,8 @@ internal interface UniffiLib : Library {
     fun uniffi_docsuite_ffi_fn_func_ocr_image(`path`: RustBuffer.ByValue,`modelsDir`: RustBuffer.ByValue,`handwriting`: Byte,`cancel`: Pointer,`progress`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_docsuite_ffi_fn_func_odt_to_docx(`path`: RustBuffer.ByValue,`out`: RustBuffer.ByValue,`cancel`: Pointer,`progress`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    fun uniffi_docsuite_ffi_fn_func_odt_to_pdf(`path`: RustBuffer.ByValue,`out`: RustBuffer.ByValue,`cancel`: Pointer,`progress`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     fun uniffi_docsuite_ffi_fn_func_page_count(`path`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
@@ -1005,6 +1017,8 @@ internal interface UniffiLib : Library {
     ): Unit
     fun ffi_docsuite_ffi_rust_future_complete_void(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    fun uniffi_docsuite_ffi_checksum_func_compress_pdf_ffi(
+    ): Short
     fun uniffi_docsuite_ffi_checksum_func_crop_pages(
     ): Short
     fun uniffi_docsuite_ffi_checksum_func_delete_pages_ffi(
@@ -1018,6 +1032,8 @@ internal interface UniffiLib : Library {
     fun uniffi_docsuite_ffi_checksum_func_detection_model_url(
     ): Short
     fun uniffi_docsuite_ffi_checksum_func_docx_to_odt(
+    ): Short
+    fun uniffi_docsuite_ffi_checksum_func_docx_to_pdf(
     ): Short
     fun uniffi_docsuite_ffi_checksum_func_extract_text_layer(
     ): Short
@@ -1038,6 +1054,8 @@ internal interface UniffiLib : Library {
     fun uniffi_docsuite_ffi_checksum_func_ocr_image(
     ): Short
     fun uniffi_docsuite_ffi_checksum_func_odt_to_docx(
+    ): Short
+    fun uniffi_docsuite_ffi_checksum_func_odt_to_pdf(
     ): Short
     fun uniffi_docsuite_ffi_checksum_func_page_count(
     ): Short
@@ -1090,6 +1108,9 @@ private fun uniffiCheckContractApiVersion(lib: UniffiLib) {
 
 @Suppress("UNUSED_PARAMETER")
 private fun uniffiCheckApiChecksums(lib: UniffiLib) {
+    if (lib.uniffi_docsuite_ffi_checksum_func_compress_pdf_ffi() != 63430.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_docsuite_ffi_checksum_func_crop_pages() != 41055.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1109,6 +1130,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_docsuite_ffi_checksum_func_docx_to_odt() != 51367.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_docsuite_ffi_checksum_func_docx_to_pdf() != 40247.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_docsuite_ffi_checksum_func_extract_text_layer() != 50820.toShort()) {
@@ -1139,6 +1163,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_docsuite_ffi_checksum_func_odt_to_docx() != 237.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_docsuite_ffi_checksum_func_odt_to_pdf() != 36936.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_docsuite_ffi_checksum_func_page_count() != 8615.toShort()) {
@@ -1717,6 +1744,46 @@ public object FfiConverterTypeCancelHandle: FfiConverter<CancelHandle, Pointer> 
 
 
 
+data class CompressReportFfi (
+    var `originalBytes`: kotlin.ULong, 
+    var `compressedBytes`: kotlin.ULong, 
+    var `imagesReencoded`: kotlin.UInt, 
+    var `streamsCompressed`: kotlin.UInt
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeCompressReportFfi: FfiConverterRustBuffer<CompressReportFfi> {
+    override fun read(buf: ByteBuffer): CompressReportFfi {
+        return CompressReportFfi(
+            FfiConverterULong.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: CompressReportFfi) = (
+            FfiConverterULong.allocationSize(value.`originalBytes`) +
+            FfiConverterULong.allocationSize(value.`compressedBytes`) +
+            FfiConverterUInt.allocationSize(value.`imagesReencoded`) +
+            FfiConverterUInt.allocationSize(value.`streamsCompressed`)
+    )
+
+    override fun write(value: CompressReportFfi, buf: ByteBuffer) {
+            FfiConverterULong.write(value.`originalBytes`, buf)
+            FfiConverterULong.write(value.`compressedBytes`, buf)
+            FfiConverterUInt.write(value.`imagesReencoded`, buf)
+            FfiConverterUInt.write(value.`streamsCompressed`, buf)
+    }
+}
+
+
+
 data class DetectTypeResult (
     var `fieldType`: kotlin.String, 
     var `normalized`: kotlin.String?
@@ -1870,6 +1937,37 @@ public object FfiConverterTypeSignatureReportFfi: FfiConverterRustBuffer<Signatu
             FfiConverterString.write(value.`certTrust`, buf)
     }
 }
+
+
+
+
+enum class CompressPresetFfi {
+    
+    LIGHT,
+    BALANCED,
+    MAXIMUM;
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeCompressPresetFfi: FfiConverterRustBuffer<CompressPresetFfi> {
+    override fun read(buf: ByteBuffer) = try {
+        CompressPresetFfi.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: CompressPresetFfi) = 4UL
+
+    override fun write(value: CompressPresetFfi, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
 
 
 
@@ -2389,6 +2487,16 @@ public object FfiConverterSequenceTypeSignatureReportFfi: FfiConverterRustBuffer
         }
     }
 }
+    @Throws(DocsuiteException::class) fun `compressPdfFfi`(`path`: kotlin.String, `output`: kotlin.String, `preset`: CompressPresetFfi, `cancel`: CancelHandle, `progress`: ProgressListener?): CompressReportFfi {
+            return FfiConverterTypeCompressReportFfi.lift(
+    uniffiRustCallWithError(DocsuiteException) { _status ->
+    UniffiLib.INSTANCE.uniffi_docsuite_ffi_fn_func_compress_pdf_ffi(
+        FfiConverterString.lower(`path`),FfiConverterString.lower(`output`),FfiConverterTypeCompressPresetFfi.lower(`preset`),FfiConverterTypeCancelHandle.lower(`cancel`),FfiConverterOptionalTypeProgressListener.lower(`progress`),_status)
+}
+    )
+    }
+    
+
     @Throws(DocsuiteException::class) fun `cropPages`(`path`: kotlin.String, `pages`: List<kotlin.UInt>, `rect`: PdfRectFfi, `expand`: kotlin.Boolean, `output`: kotlin.String, `cancel`: CancelHandle, `progress`: ProgressListener?)
         = 
     uniffiRustCallWithError(DocsuiteException) { _status ->
@@ -2447,6 +2555,15 @@ public object FfiConverterSequenceTypeSignatureReportFfi: FfiConverterRustBuffer
         = 
     uniffiRustCallWithError(DocsuiteException) { _status ->
     UniffiLib.INSTANCE.uniffi_docsuite_ffi_fn_func_docx_to_odt(
+        FfiConverterString.lower(`path`),FfiConverterString.lower(`out`),FfiConverterTypeCancelHandle.lower(`cancel`),FfiConverterOptionalTypeProgressListener.lower(`progress`),_status)
+}
+    
+    
+
+    @Throws(DocsuiteException::class) fun `docxToPdf`(`path`: kotlin.String, `out`: kotlin.String, `cancel`: CancelHandle, `progress`: ProgressListener?)
+        = 
+    uniffiRustCallWithError(DocsuiteException) { _status ->
+    UniffiLib.INSTANCE.uniffi_docsuite_ffi_fn_func_docx_to_pdf(
         FfiConverterString.lower(`path`),FfiConverterString.lower(`out`),FfiConverterTypeCancelHandle.lower(`cancel`),FfiConverterOptionalTypeProgressListener.lower(`progress`),_status)
 }
     
@@ -2539,6 +2656,15 @@ public object FfiConverterSequenceTypeSignatureReportFfi: FfiConverterRustBuffer
         = 
     uniffiRustCallWithError(DocsuiteException) { _status ->
     UniffiLib.INSTANCE.uniffi_docsuite_ffi_fn_func_odt_to_docx(
+        FfiConverterString.lower(`path`),FfiConverterString.lower(`out`),FfiConverterTypeCancelHandle.lower(`cancel`),FfiConverterOptionalTypeProgressListener.lower(`progress`),_status)
+}
+    
+    
+
+    @Throws(DocsuiteException::class) fun `odtToPdf`(`path`: kotlin.String, `out`: kotlin.String, `cancel`: CancelHandle, `progress`: ProgressListener?)
+        = 
+    uniffiRustCallWithError(DocsuiteException) { _status ->
+    UniffiLib.INSTANCE.uniffi_docsuite_ffi_fn_func_odt_to_pdf(
         FfiConverterString.lower(`path`),FfiConverterString.lower(`out`),FfiConverterTypeCancelHandle.lower(`cancel`),FfiConverterOptionalTypeProgressListener.lower(`progress`),_status)
 }
     

@@ -18,9 +18,10 @@ use docsuite_models::{
 use docsuite_ocr::open_recognizer;
 use docsuite_ocr::{FieldType, predict_type, status as models_status_fn};
 use docsuite_pdf::{
-    DigitalSignOptions, PageRanges, Pdf, PdfRect, PdfSubFilter, Rgb, SignatureReport,
-    SignatureStamp, add_image, add_text, crop, delete_pages, load_identity_from_p12, merge,
-    pdf_info, reorder, rotate, sign_pdf_path, split, verify_pdf_bytes, visible_signature,
+    CompressOptions, CompressPreset, CompressReport, DigitalSignOptions, PageRanges, Pdf,
+    PdfRect, PdfSubFilter, Rgb, SignatureReport, SignatureStamp, add_image, add_text,
+    compress_pdf, crop, delete_pages, load_identity_from_p12, merge, pdf_info, reorder, rotate,
+    sign_pdf_path, split, verify_pdf_bytes, visible_signature,
 };
 
 #[cfg(feature = "ocrs")]
@@ -264,6 +265,65 @@ pub fn rotate_document(
     rotate(&mut pdf, &pages, degrees, &token, &sink)?;
     pdf.save(output)?;
     Ok(())
+}
+
+#[derive(uniffi::Enum)]
+pub enum CompressPresetFfi {
+    Light,
+    Balanced,
+    Maximum,
+}
+
+impl From<CompressPresetFfi> for CompressPreset {
+    fn from(value: CompressPresetFfi) -> Self {
+        match value {
+            CompressPresetFfi::Light => Self::Light,
+            CompressPresetFfi::Balanced => Self::Balanced,
+            CompressPresetFfi::Maximum => Self::Maximum,
+        }
+    }
+}
+
+#[derive(uniffi::Record)]
+pub struct CompressReportFfi {
+    pub original_bytes: u64,
+    pub compressed_bytes: u64,
+    pub images_reencoded: u32,
+    pub streams_compressed: u32,
+}
+
+impl From<CompressReport> for CompressReportFfi {
+    fn from(r: CompressReport) -> Self {
+        Self {
+            original_bytes: r.original_bytes,
+            compressed_bytes: r.compressed_bytes,
+            images_reencoded: r.images_reencoded,
+            streams_compressed: r.streams_compressed,
+        }
+    }
+}
+
+#[uniffi::export]
+pub fn compress_pdf_ffi(
+    path: String,
+    output: String,
+    preset: CompressPresetFfi,
+    cancel: Arc<CancelHandle>,
+    progress: Option<Box<dyn ProgressListener>>,
+) -> Result<CompressReportFfi, DocsuiteError> {
+    let token = token_from(&cancel);
+    let sink = progress_sink(progress);
+    let mut pdf = Pdf::load(&path)?;
+    let report = compress_pdf(
+        &mut pdf,
+        &CompressOptions {
+            preset: preset.into(),
+        },
+        &token,
+        &sink,
+    )?;
+    pdf.save(output)?;
+    Ok(report.into())
 }
 
 #[uniffi::export]
