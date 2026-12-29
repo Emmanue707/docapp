@@ -293,6 +293,45 @@ pub fn paint_tool_icon(
                 painter.rect_stroke(img, 1.0, stroke, egui::StrokeKind::Outside);
             }
         }
+        crate::tools::DocTool::WordToPdf | crate::tools::DocTool::OdtToPdf => {
+            let w = s.width() * 0.45;
+            let doc = egui::Rect::from_min_size(s.min, egui::vec2(w, s.height()));
+            painter.rect_stroke(doc, 2.0, stroke, egui::StrokeKind::Outside);
+            painter.text(
+                s.center() + egui::vec2(w * 0.15, 0.0),
+                egui::Align2::CENTER_CENTER,
+                "PDF",
+                egui::FontId::proportional(s.height() * 0.22),
+                c,
+            );
+        }
+        crate::tools::DocTool::VerifySignatures => {
+            painter.circle_stroke(s.center(), s.width() * 0.38, stroke);
+            painter.line_segment(
+                [
+                    egui::pos2(s.center().x - 5.0, s.center().y),
+                    egui::pos2(s.center().x - 1.0, s.center().y + 4.0),
+                ],
+                stroke,
+            );
+            painter.line_segment(
+                [
+                    egui::pos2(s.center().x - 1.0, s.center().y + 4.0),
+                    egui::pos2(s.center().x + 6.0, s.center().y - 5.0),
+                ],
+                stroke,
+            );
+        }
+        crate::tools::DocTool::DigitalSign => {
+            painter.line_segment(
+                [
+                    egui::pos2(s.min.x + 2.0, s.max.y - 5.0),
+                    egui::pos2(s.max.x - 2.0, s.max.y - 5.0),
+                ],
+                stroke,
+            );
+            painter.circle_filled(egui::pos2(s.max.x - 4.0, s.min.y + 6.0), 3.0, c);
+        }
     }
     response
 }

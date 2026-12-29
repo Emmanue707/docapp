@@ -41,7 +41,7 @@ pub use image_pdf::{ImagePageFit, pdf_from_image_bytes, pdf_from_image_file};
 pub use info::{PageSize, PdfInfo, pdf_info};
 pub use keystore::{
     SigningIdentity, SigningKeyMaterial, identity_from_generated, load_identity_from_p12,
-    load_identity_from_pem, load_identity_from_pem_bytes,
+    load_identity_from_pem, load_identity_from_pem_bytes, load_identity_from_pem_with_password,
 };
 pub use merge::merge;
 pub use pdf::Pdf;

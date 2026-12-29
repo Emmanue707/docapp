@@ -40,9 +40,27 @@ impl SigningIdentity {
 }
 
 pub fn load_identity_from_pem(key_path: &Path, cert_path: &Path) -> Result<SigningIdentity> {
+    load_identity_from_pem_with_password(key_path, cert_path, None)
+}
+
+pub fn load_identity_from_pem_with_password(
+    key_path: &Path,
+    cert_path: &Path,
+    key_password: Option<&str>,
+) -> Result<SigningIdentity> {
     let key_pem = std::fs::read(key_path).map_err(docsuite_core::Error::Io)?;
     let cert_pem = std::fs::read(cert_path).map_err(docsuite_core::Error::Io)?;
-    load_identity_from_pem_bytes(&key_pem, &cert_pem)
+    let cert = load_cert_pem(&cert_pem)?;
+    let key = parse_private_key_pem(&key_pem, key_password)?;
+    Ok(SigningIdentity {
+        cert_der: cert
+            .to_der()
+            .map_err(|e| Error::Unsupported(e.to_string()))?,
+        chain_der: Vec::new(),
+        key,
+        key_pem: Some(key_pem),
+        cert_pem: Some(cert_pem),
+    })
 }
 
 pub fn identity_from_generated(

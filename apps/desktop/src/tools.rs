@@ -8,9 +8,10 @@ use docsuite_convert::{
 use docsuite_core::{CancelToken, ProgressSink};
 use docsuite_ocr::open_recognizer;
 use docsuite_pdf::{
-    CompressOptions, CompressPreset, PageRanges, Pdf, PdfRect, SignatureStamp, add_image, add_text,
-    compress_pdf, crop, delete_pages, merge, reorder, rotate, split, split_every,
-    visible_signature,
+    CompressOptions, CompressPreset, DigitalSignOptions, PageRanges, Pdf, PdfRect, PdfSubFilter,
+    SignatureReport, SignatureStamp, add_image, add_text, compress_pdf, crop, delete_pages,
+    load_identity_from_p12, load_identity_from_pem_with_password, merge, reorder, rotate,
+    sign_pdf_path, split, split_every, verify_pdf_bytes, visible_signature,
 };
 
 use crate::parse_util::{
@@ -36,6 +37,10 @@ pub enum DocTool {
     WordToOdt,
     ExtractText,
     PdfToImages,
+    WordToPdf,
+    OdtToPdf,
+    VerifySignatures,
+    DigitalSign,
 }
 
 impl DocTool {
@@ -58,6 +63,10 @@ impl DocTool {
             Self::WordToOdt => "Word to ODT",
             Self::ExtractText => "Extract text",
             Self::PdfToImages => "PDF to images",
+            Self::WordToPdf => "Word to PDF",
+            Self::OdtToPdf => "ODT to PDF",
+            Self::VerifySignatures => "Verify signatures",
+            Self::DigitalSign => "Digital sign",
         }
     }
 
@@ -66,8 +75,16 @@ impl DocTool {
     }
 
     pub fn needs_pdf(self) -> bool {
-        !matches!(self, Self::ImagesToPdf | Self::OdtToWord | Self::WordToOdt)
+        !matches!(
+            self,
+            Self::ImagesToPdf
+                | Self::OdtToWord
+                | Self::WordToOdt
+                | Self::WordToPdf
+                | Self::OdtToPdf
+        )
     }
+
 }
 
 pub fn home_tools() -> &'static [DocTool] {
@@ -89,6 +106,10 @@ pub fn home_tools() -> &'static [DocTool] {
         DocTool::WordToOdt,
         DocTool::ExtractText,
         DocTool::PdfToImages,
+        DocTool::WordToPdf,
+        DocTool::OdtToPdf,
+        DocTool::VerifySignatures,
+        DocTool::DigitalSign,
     ]
 }
 
@@ -116,8 +137,12 @@ pub fn default_save_name(tool: DocTool, input: &Path) -> String {
         DocTool::ImagesToPdf => format!("{stem}.pdf"),
         DocTool::OdtToWord => format!("{stem}.docx"),
         DocTool::WordToOdt => format!("{stem}.odt"),
+        DocTool::WordToPdf => format!("{stem}.pdf"),
+        DocTool::OdtToPdf => format!("{stem}.pdf"),
         DocTool::ExtractText => format!("{stem}.txt"),
         DocTool::PdfToImages => format!("{stem}-pages"),
+        DocTool::VerifySignatures => stem.to_owned(),
+        DocTool::DigitalSign => format!("{stem}-signed.pdf"),
     }
 }
 
@@ -140,8 +165,14 @@ pub fn pick_dialog(tool: DocTool) -> rfd::FileDialog {
         DocTool::OdtToWord => {
             d = d.add_filter("odt", &["odt"]);
         }
-        DocTool::WordToOdt => {
+        DocTool::WordToOdt | DocTool::WordToPdf => {
             d = d.add_filter("docx", &["docx"]);
+        }
+        DocTool::OdtToPdf => {
+            d = d.add_filter("odt", &["odt"]);
+        }
+        DocTool::DigitalSign => {
+            d = d.add_filter("pdf", &["pdf"]);
         }
         DocTool::AddImage => {
             d = d.add_filter("pdf", &["pdf"]);
@@ -173,6 +204,14 @@ pub struct ToolParams {
     pub sign_page: u32,
     pub handwriting_ocr: bool,
     pub stamp_image: Option<PathBuf>,
+    pub digital_use_pem: bool,
+    pub p12_path: Option<PathBuf>,
+    pub cert_path: Option<PathBuf>,
+    pub key_path: Option<PathBuf>,
+    pub key_password: String,
+    pub sign_password: String,
+    pub sign_location: String,
+    pub digital_visible: bool,
 }
 
 impl Default for ToolParams {
@@ -207,7 +246,18 @@ impl ToolParams {
             sign_reason: "Approved".to_owned(),
             reorder_spec: order,
             crop_rect: format_rect(default_crop_rect()),
-            ..Default::default()
+            digital_use_pem: false,
+            p12_path: None,
+            cert_path: None,
+            key_path: None,
+            key_password: String::new(),
+            sign_password: String::new(),
+            sign_location: String::new(),
+            digital_visible: true,
+            split_ranges: String::new(),
+            split_every: String::new(),
+            handwriting_ocr: false,
+            stamp_image: None,
         }
     }
 }
@@ -512,8 +562,69 @@ pub fn run_tool(
             };
             pdf_to_image(input, output, &opts, cancel, progress).map_err(|e| e.to_string())?;
         }
+        DocTool::WordToPdf => {
+            let input = inputs.first().ok_or("no input")?;
+            docsuite_convert::docx_to_pdf(input, output, cancel, progress)
+                .map_err(|e| e.to_string())?;
+        }
+        DocTool::OdtToPdf => {
+            let input = inputs.first().ok_or("no input")?;
+            docsuite_convert::odt_to_pdf(input, output, cancel, progress)
+                .map_err(|e| e.to_string())?;
+        }
+        DocTool::DigitalSign => {
+            let input = inputs.first().ok_or("no input")?;
+            let identity = if params.digital_use_pem {
+                let key = params.key_path.as_ref().ok_or("pick a private key")?;
+                let cert = params.cert_path.as_ref().ok_or("pick a certificate")?;
+                let pw = if params.key_password.is_empty() {
+                    None
+                } else {
+                    Some(params.key_password.as_str())
+                };
+                load_identity_from_pem_with_password(key, cert, pw).map_err(|e| e.to_string())?
+            } else {
+                let p12 = params.p12_path.as_ref().ok_or("pick PKCS#12 identity")?;
+                load_identity_from_p12(p12, &params.sign_password).map_err(|e| e.to_string())?
+            };
+            let visible = if params.digital_visible {
+                let stamp = SignatureStamp {
+                    name: params.sign_name.clone(),
+                    reason: params.sign_reason.clone(),
+                    date: String::new(),
+                    image: None,
+                };
+                Some((params.sign_page.max(1), default_sign_rect(), stamp))
+            } else {
+                None
+            };
+            let opts = DigitalSignOptions {
+                field_name: "Signature1".to_owned(),
+                sub_filter: PdfSubFilter::Pades,
+                reason: Some(params.sign_reason.clone()),
+                location: if params.sign_location.is_empty() {
+                    None
+                } else {
+                    Some(params.sign_location.clone())
+                },
+                contact: Some(params.sign_name.clone()),
+                visible,
+            };
+            sign_pdf_path(input, output, &identity, &opts, cancel, progress)
+                .map_err(|e| e.to_string())?;
+        }
+        DocTool::VerifySignatures => return Err("verify does not write output".to_owned()),
     }
     Ok(None)
+}
+
+pub fn verify_pdf_at(path: &Path) -> Result<Vec<SignatureReport>, String> {
+    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    verify_pdf_bytes(&bytes).map_err(|e| e.to_string())
+}
+
+pub fn signature_valid(report: &SignatureReport) -> bool {
+    report.digest_ok && report.signature_valid
 }
 
 pub fn open_parent_dir(path: &Path) {
