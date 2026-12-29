@@ -18,6 +18,7 @@ import androidx.compose.material.icons.outlined.SwapVert
 import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material.icons.outlined.TextSnippet
 import androidx.compose.material.icons.outlined.TouchApp
+import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.ui.graphics.vector.ImageVector
 
 fun toolIcon(tool: DocTool): ImageVector =
@@ -42,6 +43,8 @@ fun toolIcon(tool: DocTool): ImageVector =
         DocTool.WordToPdf -> Icons.Outlined.PictureAsPdf
         DocTool.OdtToPdf -> Icons.Outlined.PictureAsPdf
         DocTool.ExtractText -> Icons.Outlined.TextFields
+        DocTool.VerifySignatures -> Icons.Outlined.VerifiedUser
+        DocTool.PdfToImages -> Icons.Outlined.Image
         DocTool.Share -> Icons.Outlined.TouchApp
         DocTool.Save -> Icons.Outlined.Description
     }

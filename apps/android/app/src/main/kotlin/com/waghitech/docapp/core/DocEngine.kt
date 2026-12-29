@@ -23,11 +23,16 @@ import uniffi.docsuite_ffi.split
 import uniffi.docsuite_ffi.stampImage
 import uniffi.docsuite_ffi.stampText
 import uniffi.docsuite_ffi.signPdfFfi
+import uniffi.docsuite_ffi.verifyPdfFfi
 import uniffi.docsuite_ffi.visibleSignatureFfi
+import uniffi.docsuite_ffi.SignatureReportFfi
 import java.io.File
 
 class DocEngine {
     suspend fun pages(path: String): Result<Int> = onIo { pageCount(path).toInt() }
+
+    suspend fun verifyPdf(path: String): Result<List<SignatureReportFfi>> =
+        onIo { verifyPdfFfi(path) }
 
     suspend fun mergePdfs(
         inputs: List<String>,

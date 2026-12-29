@@ -70,7 +70,9 @@ import com.waghitech.docapp.ui.ResultCard
 import com.waghitech.docapp.ui.ScanReviewScreen
 import com.waghitech.docapp.ui.SavedOutput
 import com.waghitech.docapp.ui.ToolsSheet
+import com.waghitech.docapp.ui.VerifySignaturesSheet
 import com.waghitech.docapp.ui.ViewerScreen
+import com.waghitech.docapp.core.PdfImageFormat
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -152,6 +154,9 @@ fun DocappRoot(
     var wordEditable by remember { mutableStateOf(false) }
     var stampImage by remember { mutableStateOf<File?>(null) }
     var mergeWith by remember { mutableStateOf<List<File>>(emptyList()) }
+    var verifyReports by remember { mutableStateOf<List<uniffi.docsuite_ffi.SignatureReportFfi>?>(null) }
+    var pdfImageFormat by remember { mutableStateOf("png") }
+    var pdfImagesAllPages by remember { mutableStateOf(true) }
     var storagePermissionRequested by remember { mutableStateOf(false) }
     var pendingProducedSave by remember { mutableStateOf<List<ProducedFile>?>(null) }
     var scanPages by remember { mutableStateOf<List<ScanPage>>(emptyList()) }
@@ -743,6 +748,15 @@ fun DocappRoot(
             }
             DocTool.Sign -> optDialog = "sign"
             DocTool.AddImage -> optDialog = "stamp_image_pick"
+            DocTool.VerifySignatures -> {
+                runJob {
+                    verifyReports =
+                        engine.verifyPdf(src.absolutePath).getOrElse {
+                            fail(it.message ?: "verify failed")
+                            return@runJob
+                        }
+                }
+            }
             else -> promptOptions(tool, input, pageCount) { optDialog = it }
         }
     }
@@ -996,6 +1010,12 @@ fun DocappRoot(
         onTool = { startViewerTool(it) },
     )
 
+    VerifySignaturesSheet(
+        visible = verifyReports != null,
+        reports = verifyReports,
+        onDismiss = { verifyReports = null },
+    )
+
     optionDialogs(
         optDialog = optDialog,
         onDismiss = { optDialog = null },
@@ -1058,6 +1078,10 @@ fun DocappRoot(
                 }
             }
         },
+        pdfImagesAllPages = pdfImagesAllPages,
+        onPdfImagesAllPages = { pdfImagesAllPages = it },
+        pdfImageFormat = pdfImageFormat,
+        onPdfImageFormat = { pdfImageFormat = it },
         onDownloadHandwriting = {
             scope.launch {
                 busy = true
@@ -1090,6 +1114,17 @@ fun DocappRoot(
         },
         onConfirm = { key ->
             val q = queued ?: return@optionDialogs
+            if (key == "verify_run") {
+                optDialog = null
+                runJob {
+                    verifyReports =
+                        engine.verifyPdf(q.input.files.single().absolutePath).getOrElse {
+                            fail(it.message ?: "verify failed")
+                            return@runJob
+                        }
+                }
+                return@optionDialogs
+            }
             if (key == "ocr_opts" && handwritingOcr && !models.handwritingReady()) {
                 optDialog = "handwriting_models"
                 return@optionDialogs
@@ -1113,6 +1148,8 @@ fun DocappRoot(
                     signPassword,
                     stampImage,
                     visiblePage,
+                    pdfImagesAllPages,
+                    pdfImageFormat,
                 )
             if (params == null) {
                 fail(context.getString(R.string.missing_options))
@@ -1169,6 +1206,8 @@ private fun promptOptions(
             DocTool.OdtToPdf,
             DocTool.ExtractText,
             -> "run_merge"
+            DocTool.VerifySignatures -> "verify_run"
+            DocTool.PdfToImages -> "pdf_images_opts"
             else -> "run_merge"
         }
     if (tool == DocTool.Reorder && pageCount > 0) {
@@ -1194,6 +1233,8 @@ private fun paramsFromDialog(
     signPassword: String,
     stampImage: File?,
     visiblePage: Int,
+    pdfImagesAllPages: Boolean,
+    pdfImageFormat: String,
 ): ToolParams? =
     when (key) {
         "run_merge" -> ToolParams.None
@@ -1237,6 +1278,21 @@ private fun paramsFromDialog(
             val p12 = signP12 ?: return null
             ToolParams.SignDigital(p12, signPassword)
         }
+        "pdf_images_opts" -> {
+            val spec =
+                if (pdfImagesAllPages) {
+                    null
+                } else {
+                    rangeText.ifBlank { return null }
+                }
+            val format =
+                if (pdfImageFormat == "jpeg") {
+                    PdfImageFormat.Jpeg
+                } else {
+                    PdfImageFormat.Png
+                }
+            ToolParams.PdfToImages(format, spec, pageCount)
+        }
         else -> ToolParams.None
     }
 
@@ -1271,6 +1327,10 @@ private fun optionDialogs(
     onTakePhotoForOcr: () -> Unit,
     onDownloadModels: () -> Unit,
     onDownloadHandwriting: () -> Unit,
+    pdfImagesAllPages: Boolean,
+    onPdfImagesAllPages: (Boolean) -> Unit,
+    pdfImageFormat: String,
+    onPdfImageFormat: (String) -> Unit,
     onConfirm: (String) -> Unit,
 ) {
     when (optDialog) {
@@ -1382,6 +1442,53 @@ private fun optionDialogs(
                     Text(stringResource(R.string.camera_ocr_take_photo))
                 }
             }
+        "pdf_images_opts" ->
+            columnOptionDialog(
+                title = stringResource(R.string.pdf_to_images),
+                onDismiss = onDismiss,
+                onConfirm = { onConfirm("pdf_images_opts") },
+            ) {
+                Text(stringResource(R.string.export_format))
+                listOf(
+                    "png" to stringResource(R.string.format_png),
+                    "jpeg" to stringResource(R.string.format_jpeg),
+                ).forEach { (id, label) ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                    ) {
+                        RadioButton(
+                            selected = pdfImageFormat == id,
+                            onClick = { onPdfImageFormat(id) },
+                        )
+                        Text(label, modifier = Modifier.padding(start = 4.dp))
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                ) {
+                    Checkbox(
+                        checked = pdfImagesAllPages,
+                        onCheckedChange = onPdfImagesAllPages,
+                    )
+                    Text(stringResource(R.string.all_pages))
+                }
+                if (!pdfImagesAllPages) {
+                    OutlinedTextField(
+                        value = rangeText,
+                        onValueChange = onRange,
+                        label = { Text(stringResource(R.string.page_ranges)) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        "verify_run" -> {
+            LaunchedEffect(Unit) {
+                onDismiss()
+                onConfirm("verify_run")
+            }
+        }
         "stamp_image_pick" ->
             columnOptionDialog(
                 title = stringResource(R.string.add_image),

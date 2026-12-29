@@ -49,6 +49,8 @@ fun ToolsSheet(
                 add(DocTool.Sign)
                 add(DocTool.Ocr)
                 add(DocTool.ExtractText)
+                add(DocTool.VerifySignatures)
+                add(DocTool.PdfToImages)
             } else if (UriFiles.isImage(mime)) {
                 add(DocTool.ImagesToPdf)
                 add(DocTool.Ocr)

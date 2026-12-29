@@ -21,6 +21,8 @@ enum class DocTool {
     WordToPdf,
     OdtToPdf,
     ExtractText,
+    VerifySignatures,
+    PdfToImages,
     Share,
     Save,
 }

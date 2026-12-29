@@ -48,6 +48,9 @@ object OutputNames {
 
     fun ocrText(stem: String): String = "$stem-ocr.txt"
 
+    fun pageImage(stem: String, page: Int, ext: String): String =
+        "$stem-page-${page.toString().padStart(3, '0')}.$ext"
+
     fun unique(base: String, taken: Set<String>): String {
         if (base !in taken) {
             return base

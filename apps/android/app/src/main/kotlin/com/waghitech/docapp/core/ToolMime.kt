@@ -18,6 +18,8 @@ object ToolMime {
             DocTool.PdfToWord,
             DocTool.Ocr,
             DocTool.ExtractText,
+            DocTool.VerifySignatures,
+            DocTool.PdfToImages,
             -> arrayOf("application/pdf")
             DocTool.ScanToPdf,
             DocTool.CameraOcr,
@@ -61,6 +63,8 @@ object ToolMime {
             DocTool.WordToPdf -> "word_pdf"
             DocTool.OdtToPdf -> "odt_pdf"
             DocTool.ExtractText -> "extract_text"
+            DocTool.VerifySignatures -> "verify_signatures"
+            DocTool.PdfToImages -> "pdf_images"
             else -> tool.name.lowercase()
         }
 
@@ -86,6 +90,8 @@ object ToolMime {
             DocTool.WordToPdf,
             DocTool.OdtToPdf,
             DocTool.ExtractText,
+            DocTool.VerifySignatures,
+            DocTool.PdfToImages,
         )
 
     fun outputMime(path: String): String {

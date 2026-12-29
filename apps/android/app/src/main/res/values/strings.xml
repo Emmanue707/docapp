@@ -78,6 +78,17 @@
     <string name="share">Share</string>
     <string name="save">Save</string>
     <string name="cancel">Cancel</string>
+    <string name="verify_signatures">Verify signatures</string>
+    <string name="verify_no_signatures">No digital signatures found</string>
+    <string name="verify_valid">Valid</string>
+    <string name="verify_invalid">Invalid</string>
+    <string name="verify_signature_n">Signature %1$d</string>
+    <string name="verify_signed_at">Signed %1$s</string>
+    <string name="pdf_to_images">PDF to images</string>
+    <string name="export_format">Image format</string>
+    <string name="format_png">PNG</string>
+    <string name="format_jpeg">JPEG</string>
+    <string name="all_pages">All pages</string>
     <string name="working">Working…</string>
     <string name="page_of">Page %1$d of %2$d</string>
     <string name="about_title">About</string>
