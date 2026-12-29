@@ -807,6 +807,10 @@ internal open class UniffiVTableCallbackInterfaceProgressListener(
 
 
 
+
+
+
+
 // A JNA Library to expose the extern-C FFI definitions.
 // This is an implementation detail which will be called internally by the public API.
 
@@ -881,6 +885,8 @@ internal interface UniffiLib : Library {
     ): Int
     fun uniffi_docsuite_ffi_fn_func_pdf_to_docx(`path`: RustBuffer.ByValue,`out`: RustBuffer.ByValue,`editable`: Byte,`cancel`: Pointer,`progress`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    fun uniffi_docsuite_ffi_fn_func_protect_pdf_ffi(`path`: RustBuffer.ByValue,`output`: RustBuffer.ByValue,`userPassword`: RustBuffer.ByValue,`ownerPassword`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     fun uniffi_docsuite_ffi_fn_func_recognition_model_filename(uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_docsuite_ffi_fn_func_recognition_model_sha256(uniffi_out_err: UniffiRustCallStatus, 
@@ -898,6 +904,8 @@ internal interface UniffiLib : Library {
     fun uniffi_docsuite_ffi_fn_func_stamp_image(`path`: RustBuffer.ByValue,`page`: Int,`rect`: RustBuffer.ByValue,`imagePath`: RustBuffer.ByValue,`output`: RustBuffer.ByValue,`cancel`: Pointer,`progress`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     fun uniffi_docsuite_ffi_fn_func_stamp_text(`path`: RustBuffer.ByValue,`page`: Int,`x`: Double,`y`: Double,`size`: Double,`text`: RustBuffer.ByValue,`output`: RustBuffer.ByValue,`cancel`: Pointer,`progress`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    fun uniffi_docsuite_ffi_fn_func_unlock_pdf_ffi(`path`: RustBuffer.ByValue,`output`: RustBuffer.ByValue,`password`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     fun uniffi_docsuite_ffi_fn_func_verify_pdf_ffi(`path`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1061,6 +1069,8 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_docsuite_ffi_checksum_func_pdf_to_docx(
     ): Short
+    fun uniffi_docsuite_ffi_checksum_func_protect_pdf_ffi(
+    ): Short
     fun uniffi_docsuite_ffi_checksum_func_recognition_model_filename(
     ): Short
     fun uniffi_docsuite_ffi_checksum_func_recognition_model_sha256(
@@ -1078,6 +1088,8 @@ internal interface UniffiLib : Library {
     fun uniffi_docsuite_ffi_checksum_func_stamp_image(
     ): Short
     fun uniffi_docsuite_ffi_checksum_func_stamp_text(
+    ): Short
+    fun uniffi_docsuite_ffi_checksum_func_unlock_pdf_ffi(
     ): Short
     fun uniffi_docsuite_ffi_checksum_func_verify_pdf_ffi(
     ): Short
@@ -1174,6 +1186,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_docsuite_ffi_checksum_func_pdf_to_docx() != 39880.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_docsuite_ffi_checksum_func_protect_pdf_ffi() != 4100.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_docsuite_ffi_checksum_func_recognition_model_filename() != 61005.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1199,6 +1214,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_docsuite_ffi_checksum_func_stamp_text() != 11557.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_docsuite_ffi_checksum_func_unlock_pdf_ffi() != 26761.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_docsuite_ffi_checksum_func_verify_pdf_ffi() != 27387.toShort()) {
@@ -2688,6 +2706,15 @@ public object FfiConverterSequenceTypeSignatureReportFfi: FfiConverterRustBuffer
 }
     
     
+
+    @Throws(DocsuiteException::class) fun `protectPdfFfi`(`path`: kotlin.String, `output`: kotlin.String, `userPassword`: kotlin.String, `ownerPassword`: kotlin.String?)
+        = 
+    uniffiRustCallWithError(DocsuiteException) { _status ->
+    UniffiLib.INSTANCE.uniffi_docsuite_ffi_fn_func_protect_pdf_ffi(
+        FfiConverterString.lower(`path`),FfiConverterString.lower(`output`),FfiConverterString.lower(`userPassword`),FfiConverterOptionalString.lower(`ownerPassword`),_status)
+}
+    
+    
  fun `recognitionModelFilename`(): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCall() { _status ->
@@ -2766,6 +2793,15 @@ public object FfiConverterSequenceTypeSignatureReportFfi: FfiConverterRustBuffer
     uniffiRustCallWithError(DocsuiteException) { _status ->
     UniffiLib.INSTANCE.uniffi_docsuite_ffi_fn_func_stamp_text(
         FfiConverterString.lower(`path`),FfiConverterUInt.lower(`page`),FfiConverterDouble.lower(`x`),FfiConverterDouble.lower(`y`),FfiConverterDouble.lower(`size`),FfiConverterString.lower(`text`),FfiConverterString.lower(`output`),FfiConverterTypeCancelHandle.lower(`cancel`),FfiConverterOptionalTypeProgressListener.lower(`progress`),_status)
+}
+    
+    
+
+    @Throws(DocsuiteException::class) fun `unlockPdfFfi`(`path`: kotlin.String, `output`: kotlin.String, `password`: kotlin.String)
+        = 
+    uniffiRustCallWithError(DocsuiteException) { _status ->
+    UniffiLib.INSTANCE.uniffi_docsuite_ffi_fn_func_unlock_pdf_ffi(
+        FfiConverterString.lower(`path`),FfiConverterString.lower(`output`),FfiConverterString.lower(`password`),_status)
 }
     
     

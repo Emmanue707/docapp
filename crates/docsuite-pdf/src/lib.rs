@@ -7,6 +7,7 @@ mod cms_builder;
 mod compress;
 mod crop;
 mod digital_sign;
+mod encrypt;
 mod image_pdf;
 mod info;
 mod keystore;
@@ -37,11 +38,12 @@ pub use cms_builder::PdfSubFilter;
 pub use compress::{CompressOptions, CompressPreset, CompressReport, compress_pdf};
 pub use crop::{PdfRect, crop};
 pub use digital_sign::{sign_pdf_incremental, sign_pdf_path};
+pub use encrypt::{offline_protect_pdf, offline_unlock_pdf, protect_pdf_path, unlock_pdf_path};
 pub use image_pdf::{ImagePageFit, pdf_from_image_bytes, pdf_from_image_file};
 pub use info::{PageSize, PdfInfo, pdf_info};
 pub use keystore::{
     SigningIdentity, SigningKeyMaterial, identity_from_generated, load_identity_from_p12,
-    load_identity_from_pem, load_identity_from_pem_bytes,
+    load_identity_from_pem, load_identity_from_pem_bytes, load_identity_from_pem_with_password,
 };
 pub use merge::merge;
 pub use pdf::Pdf;

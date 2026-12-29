@@ -30,7 +30,14 @@ OCR models download on first use (`docapp models fetch`, or the button in the ap
 | PDF → Word (exact-look & editable) | Done |
 | Offline PDF compression (CLI, desktop, Android) | Done |
 | Offline camera document scanner → PDF (Android) | Done |
+| Auto-crop document scanner (Android) | Done |
 | Offline camera OCR → copyable text (Android) | Done |
+| Multi-page camera OCR & searchable PDF (Android) | Done |
+| Verify PDF signatures (Android, desktop) | Done |
+| PDF protect & unlock (CLI, desktop, Android) | Done |
+| PDF → images (Android) | Done |
+| Desktop Word/ODT → PDF, digital sign | Done |
+| PKCS#12 & encrypted PEM signing | Done |
 
 ## Architecture
 

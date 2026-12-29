@@ -40,10 +40,18 @@ impl SigningIdentity {
 }
 
 pub fn load_identity_from_pem(key_path: &Path, cert_path: &Path) -> Result<SigningIdentity> {
+    load_identity_from_pem_with_password(key_path, cert_path, None)
+}
+
+pub fn load_identity_from_pem_with_password(
+    key_path: &Path,
+    cert_path: &Path,
+    key_password: Option<&str>,
+) -> Result<SigningIdentity> {
     let key_pem = std::fs::read(key_path).map_err(docsuite_core::Error::Io)?;
     let cert_pem = std::fs::read(cert_path).map_err(docsuite_core::Error::Io)?;
     let cert = load_cert_pem(&cert_pem)?;
-    let key = parse_private_key_pem(&key_pem, None)?;
+    let key = parse_private_key_pem(&key_pem, key_password)?;
     Ok(SigningIdentity {
         cert_der: cert
             .to_der()
@@ -84,8 +92,14 @@ pub fn load_identity_from_pem_bytes(key_pem: &[u8], cert_pem: &[u8]) -> Result<S
 
 pub fn load_identity_from_p12(path: &Path, password: &str) -> Result<SigningIdentity> {
     let bytes = std::fs::read(path).map_err(docsuite_core::Error::Io)?;
-    if let Ok(id) = crate::p12_loader::load_p12(&bytes, password) {
-        return Ok(id);
+    match crate::p12_loader::load_p12(&bytes, password) {
+        Ok(id) => return Ok(id),
+        Err(e) => {
+            let msg = e.to_string();
+            if msg.contains("password") || msg.contains("pkcs12:") {
+                return Err(e);
+            }
+        }
     }
     let parent = path.parent().unwrap_or(Path::new("."));
     let stem = path
@@ -102,13 +116,27 @@ pub fn load_identity_from_p12(path: &Path, password: &str) -> Result<SigningIden
     )))
 }
 
-fn parse_private_key_pem(pem: &[u8], _password: Option<&str>) -> Result<SigningKeyMaterial> {
+fn parse_private_key_pem(pem: &[u8], password: Option<&str>) -> Result<SigningKeyMaterial> {
     let pem_str = std::str::from_utf8(pem).map_err(|e| Error::Unsupported(e.to_string()))?;
     if let Ok(key) = RsaPrivateKey::from_pkcs8_pem(pem_str) {
         return Ok(SigningKeyMaterial::Rsa(RsaSigningKey::new(key)));
     }
     if let Ok(secret) = SecretKey::from_pkcs8_pem(pem_str) {
         return Ok(SigningKeyMaterial::P256(EcdsaSigningKey::from(secret)));
+    }
+    if pem_str.contains("ENCRYPTED PRIVATE KEY") {
+        let Some(pw) = password else {
+            return Err(Error::Unsupported(
+                "private key is encrypted; password required".into(),
+            ));
+        };
+        if let Ok(key) = RsaPrivateKey::from_pkcs8_encrypted_pem(pem_str, pw) {
+            return Ok(SigningKeyMaterial::Rsa(RsaSigningKey::new(key)));
+        }
+        if let Ok(secret) = SecretKey::from_pkcs8_encrypted_pem(pem_str, pw) {
+            return Ok(SigningKeyMaterial::P256(EcdsaSigningKey::from(secret)));
+        }
+        return Err(Error::Unsupported("incorrect private key password".into()));
     }
     Err(Error::Unsupported("unrecognized private key pem".into()))
 }
@@ -186,7 +214,6 @@ fn base64_decode(input: &[u8]) -> std::result::Result<Vec<u8>, ()> {
     Ok(out)
 }
 
-#[allow(dead_code)]
 pub(crate) fn parse_pkcs8_der(der: &[u8]) -> Result<SigningKeyMaterial> {
     if let Ok(key) = RsaPrivateKey::from_pkcs8_der(der) {
         return Ok(SigningKeyMaterial::Rsa(RsaSigningKey::new(key)));
@@ -195,4 +222,36 @@ pub(crate) fn parse_pkcs8_der(der: &[u8]) -> Result<SigningKeyMaterial> {
         return Ok(SigningKeyMaterial::P256(EcdsaSigningKey::from(secret)));
     }
     Err(Error::Unsupported("unsupported private key type".into()))
+}
+
+#[cfg(test)]
+mod tests {
+    use pkcs8::{EncodePrivateKey, LineEnding};
+
+    use super::*;
+
+    fn generated_p256() -> crate::cert_new::GeneratedCert {
+        crate::generate_self_signed(&crate::NewCertParams {
+            common_name: "Enc PEM".to_owned(),
+            email: None,
+            key_type: crate::CertKeyType::P256,
+        })
+        .unwrap()
+    }
+
+    #[test]
+    fn encrypted_pkcs8_pem_password() {
+        let generated = generated_p256();
+        let secret =
+            SecretKey::from_pkcs8_pem(std::str::from_utf8(&generated.key_pem).unwrap()).unwrap();
+        let enc =
+            EncodePrivateKey::to_pkcs8_encrypted_pem(&secret, "correct", LineEnding::LF).unwrap();
+        let key = parse_private_key_pem(enc.as_bytes(), Some("correct")).unwrap();
+        assert!(matches!(key, SigningKeyMaterial::P256(_)));
+
+        let wrong = parse_private_key_pem(enc.as_bytes(), Some("wrong"));
+        assert!(wrong.is_err());
+        let msg = wrong.err().unwrap().to_string();
+        assert!(msg.contains("incorrect private key password"));
+    }
 }

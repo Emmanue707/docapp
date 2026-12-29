@@ -191,6 +191,22 @@ impl DocApp {
     }
 
     pub(crate) fn start_home_tool(&mut self, tool: DocTool) {
+        if tool == DocTool::VerifySignatures {
+            let dialog = crate::tools::pick_dialog(tool);
+            if let Some(path) = dialog.pick_file() {
+                match crate::tools::verify_pdf_at(&path) {
+                    Ok(reports) => self.signature_verify = Some((path, reports)),
+                    Err(e) => {
+                        self.result_banner = Some(crate::app::ResultBanner {
+                            message: e,
+                            path: None,
+                            error: true,
+                        });
+                    }
+                }
+            }
+            return;
+        }
         if matches!(tool, DocTool::Ocr) && self.models_missing {
             self.result_banner = Some(crate::app::ResultBanner {
                 message: "OCR models not installed — use Models in a document or download below"

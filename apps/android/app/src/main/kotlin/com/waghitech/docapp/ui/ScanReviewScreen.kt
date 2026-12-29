@@ -70,6 +70,8 @@ fun ScanReviewScreen(
     onDeletePage: () -> Unit,
     onRotate: () -> Unit,
     onResetCrop: () -> Unit,
+    onAutoCrop: () -> Unit,
+    autoCropping: Boolean,
     onCropEdgeDrag: (ScanBitmapProcessor.CropEdge, Float) -> Unit,
     onFilter: (ScanFilter) -> Unit,
     modifier: Modifier = Modifier,
@@ -119,8 +121,22 @@ fun ScanReviewScreen(
                     Icon(Icons.Outlined.ChevronRight, contentDescription = stringResource(R.string.scan_move_right))
                 }
             }
-            TextButton(onClick = onResetCrop, modifier = Modifier.align(Alignment.CenterHorizontally)) {
-                Text(stringResource(R.string.scan_reset_crop))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                TextButton(onClick = onResetCrop) {
+                    Text(stringResource(R.string.scan_reset_crop))
+                }
+                TextButton(onClick = onAutoCrop, enabled = !autoCropping) {
+                    Text(
+                        if (autoCropping) {
+                            stringResource(R.string.working)
+                        } else {
+                            stringResource(R.string.scan_auto_crop)
+                        },
+                    )
+                }
             }
             Row(
                 modifier =
@@ -152,7 +168,7 @@ private fun scanFilterLabel(filter: ScanFilter): String =
     }
 
 @Composable
-private fun PageThumb(
+internal fun PageThumb(
     page: ScanPage,
     selected: Boolean,
     label: String,

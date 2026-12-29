@@ -64,6 +64,7 @@ pub struct DocApp {
     pub(crate) interaction: ViewerInteractionMode,
     pub(crate) dark_mode: bool,
     pub(crate) tool_modal: Option<ToolModal>,
+    pub(crate) signature_verify: Option<(PathBuf, Vec<docsuite_pdf::SignatureReport>)>,
     pub(crate) result_banner: Option<ResultBanner>,
     pub(crate) thumb_order: Vec<u32>,
     pub(crate) thumb_drag: Option<usize>,
@@ -123,6 +124,7 @@ impl Default for DocApp {
             interaction: ViewerInteractionMode::Normal,
             dark_mode: false,
             tool_modal: None,
+            signature_verify: None,
             result_banner: None,
             thumb_order: Vec::new(),
             thumb_drag: None,
@@ -615,6 +617,7 @@ impl eframe::App for DocApp {
         }
 
         self.show_tool_modal(ctx);
+        self.show_signature_verify_window(ctx);
         self.show_in_doc_tools_window(ctx);
 
         ctx.input(|i| {

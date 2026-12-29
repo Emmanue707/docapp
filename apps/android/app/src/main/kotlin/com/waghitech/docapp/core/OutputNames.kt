@@ -16,6 +16,10 @@ object OutputNames {
 
     fun compressed(stem: String): String = "$stem-compressed.pdf"
 
+    fun protected(stem: String): String = "$stem-protected.pdf"
+
+    fun unlocked(stem: String): String = "$stem-unlocked.pdf"
+
     fun deleted(stem: String): String = "$stem-trimmed.pdf"
 
     fun reordered(stem: String): String = "$stem-reordered.pdf"
@@ -41,12 +45,20 @@ object OutputNames {
         return "scan-$stamp.pdf"
     }
 
+    fun searchableCameraPdf(atMillis: Long = System.currentTimeMillis()): String {
+        val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date(atMillis))
+        return "ocr-$stamp-searchable.pdf"
+    }
+
     fun splitPart(stem: String, rangeLabel: String): String {
         val clean = rangeLabel.replace(Regex("\\s+"), "")
         return "$stem-p$clean.pdf"
     }
 
     fun ocrText(stem: String): String = "$stem-ocr.txt"
+
+    fun pageImage(stem: String, page: Int, ext: String): String =
+        "$stem-page-${page.toString().padStart(3, '0')}.$ext"
 
     fun unique(base: String, taken: Set<String>): String {
         if (base !in taken) {

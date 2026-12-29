@@ -62,6 +62,16 @@ sealed class ToolParams {
     data class PdfToWord(val editable: Boolean) : ToolParams()
 
     data class Ocr(val handwriting: Boolean) : ToolParams()
+
+    data class PdfToImages(
+        val format: PdfImageFormat,
+        val pageSpec: String?,
+        val pageCount: Int,
+    ) : ToolParams()
+
+    data class Protect(val password: String, val ownerPassword: String?) : ToolParams()
+
+    data class Unlock(val password: String) : ToolParams()
 }
 
 class ToolRunner(
@@ -100,6 +110,10 @@ class ToolRunner(
                 DocTool.Ocr -> ocr(input, stem, params, cancel, progress)
                 DocTool.CameraOcr -> error("not runnable")
                 DocTool.ExtractText -> extractText(input, stem)
+                DocTool.PdfToImages -> pdfToImages(input, stem, params, progress)
+                DocTool.ProtectPdf -> protect(input, stem, params)
+                DocTool.UnlockPdf -> unlock(input, stem, params)
+                DocTool.VerifySignatures -> error("verify is interactive")
                 DocTool.Share,
                 DocTool.Save,
                 -> error("not runnable")
@@ -507,6 +521,79 @@ class ToolRunner(
             out.writeText(text)
             listOf(ProducedFile(out, name, "text/plain"))
         }
+    }
+
+    private suspend fun pdfToImages(
+        input: ToolInput,
+        stem: String,
+        params: ToolParams,
+        progress: ProgressListener?,
+    ): List<ProducedFile> {
+        val p = params as? ToolParams.PdfToImages ?: error("pdf to images params")
+        val pages =
+            if (p.pageSpec.isNullOrBlank()) {
+                (1..p.pageCount).toList()
+            } else {
+                RangeParser.parsePageList(p.pageSpec, p.pageCount).getOrThrow()
+            }
+        val files =
+            PdfToImagesExporter.export(
+                pdf = input.files.single(),
+                pages = pages,
+                format = p.format,
+                workDir = workDir,
+                stem = stem,
+            ) { done, total, stage ->
+                progress?.onProgress(done.toULong(), total.toULong(), stage)
+            }
+        val detail =
+            contextCountLine(
+                files.size,
+                "${DownloadOutput.FOLDER_LABEL} (${p.format.ext.uppercase()})",
+            )
+        return files.mapIndexed { i, file ->
+            val withDetail =
+                if (i == files.lastIndex) {
+                    file.copy(detailLine = detail)
+                } else {
+                    file
+                }
+            withDetail
+        }
+    }
+
+    private fun contextCountLine(count: Int, folder: String): String = "$count images → $folder"
+
+    private suspend fun protect(
+        input: ToolInput,
+        stem: String,
+        params: ToolParams,
+    ): List<ProducedFile> {
+        val p = params as? ToolParams.Protect ?: error("protect params")
+        val name = OutputNames.protected(stem)
+        val out = File(workDir, name)
+        engine
+            .protectPdf(
+                input.files.single().absolutePath,
+                out.absolutePath,
+                p.password,
+                p.ownerPassword,
+            ).getOrThrow()
+        return listOf(ProducedFile(out, name, "application/pdf"))
+    }
+
+    private suspend fun unlock(
+        input: ToolInput,
+        stem: String,
+        params: ToolParams,
+    ): List<ProducedFile> {
+        val p = params as? ToolParams.Unlock ?: error("unlock params")
+        val name = OutputNames.unlocked(stem)
+        val out = File(workDir, name)
+        engine
+            .unlockPdf(input.files.single().absolutePath, out.absolutePath, p.password)
+            .getOrThrow()
+        return listOf(ProducedFile(out, name, "application/pdf"))
     }
 
     private suspend fun extractText(

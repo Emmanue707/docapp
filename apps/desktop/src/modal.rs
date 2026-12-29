@@ -111,11 +111,93 @@ impl DocApp {
                         ui.text_edit_singleline(&mut modal.params.sign_reason);
                         ui.add(egui::DragValue::new(&mut modal.params.sign_page).range(1..=9999));
                     }
+                    DocTool::DigitalSign => {
+                        ui.checkbox(&mut modal.params.digital_use_pem, "PEM certificate + key");
+                        if modal.params.digital_use_pem {
+                            if ui.button("Private key (.pem)…").clicked()
+                                && let Some(f) = rfd::FileDialog::new()
+                                    .add_filter("pem", &["pem", "key"])
+                                    .pick_file()
+                            {
+                                modal.params.key_path = Some(f);
+                            }
+                            if let Some(p) = &modal.params.key_path {
+                                ui.label(p.display().to_string());
+                            }
+                            if ui.button("Certificate (.pem)…").clicked()
+                                && let Some(f) = rfd::FileDialog::new()
+                                    .add_filter("pem", &["pem", "crt", "cer"])
+                                    .pick_file()
+                            {
+                                modal.params.cert_path = Some(f);
+                            }
+                            if let Some(p) = &modal.params.cert_path {
+                                ui.label(p.display().to_string());
+                            }
+                            ui.text_edit_singleline(&mut modal.params.key_password);
+                            ui.label("key password (if encrypted)");
+                        } else {
+                            if ui.button("PKCS#12 (.p12/.pfx)…").clicked()
+                                && let Some(f) = rfd::FileDialog::new()
+                                    .add_filter("p12", &["p12", "pfx"])
+                                    .pick_file()
+                            {
+                                modal.params.p12_path = Some(f);
+                            }
+                            if let Some(p) = &modal.params.p12_path {
+                                ui.label(p.display().to_string());
+                                ui.text_edit_singleline(&mut modal.params.sign_password);
+                                ui.label("keystore password");
+                            }
+                        }
+                        ui.separator();
+                        ui.text_edit_singleline(&mut modal.params.sign_name);
+                        ui.label("signer name");
+                        ui.text_edit_singleline(&mut modal.params.sign_reason);
+                        ui.label("reason");
+                        ui.text_edit_singleline(&mut modal.params.sign_location);
+                        ui.label("location");
+                        ui.checkbox(&mut modal.params.digital_visible, "visible stamp");
+                        if modal.params.digital_visible {
+                            ui.add(
+                                egui::DragValue::new(&mut modal.params.sign_page).range(1..=9999),
+                            );
+                            ui.label("page");
+                        }
+                    }
                     DocTool::Ocr => {
                         ui.checkbox(&mut modal.params.handwriting_ocr, "handwriting");
                         if modal.params.handwriting_ocr && self.handwriting_missing {
                             ui.label("handwriting model missing — download from document tools");
                         }
+                    }
+                    DocTool::ProtectPdf => {
+                        ui.add(
+                            egui::TextEdit::singleline(&mut modal.params.pdf_password)
+                                .password(true)
+                                .desired_width(f32::INFINITY),
+                        );
+                        ui.label("user password");
+                        ui.add(
+                            egui::TextEdit::singleline(&mut modal.params.pdf_password_confirm)
+                                .password(true)
+                                .desired_width(f32::INFINITY),
+                        );
+                        ui.label("confirm password");
+                        ui.add(
+                            egui::TextEdit::singleline(&mut modal.params.pdf_owner_password)
+                                .password(true)
+                                .desired_width(f32::INFINITY),
+                        );
+                        ui.label("owner password (optional)");
+                    }
+                    DocTool::UnlockPdf => {
+                        ui.add(
+                            egui::TextEdit::singleline(&mut modal.params.pdf_password)
+                                .password(true)
+                                .desired_width(f32::INFINITY),
+                        );
+                        ui.label("password");
                     }
                     _ => {}
                 }
@@ -200,6 +282,32 @@ impl DocApp {
                         });
                     }
                 }
+                if ui.button("Verify signatures…").clicked() {
+                    self.in_doc_tools = false;
+                    if let Some(path) = self.path.clone() {
+                        match tools::verify_pdf_at(&path) {
+                            Ok(reports) => self.signature_verify = Some((path, reports)),
+                            Err(e) => {
+                                self.result_banner = Some(crate::app::ResultBanner {
+                                    message: e,
+                                    path: None,
+                                    error: true,
+                                });
+                            }
+                        }
+                    }
+                }
+                if ui.button("Digital sign…").clicked() {
+                    self.in_doc_tools = false;
+                    if let Some(path) = self.path.clone() {
+                        let pc = self.pdf.as_ref().map(|p| p.page_count()).unwrap_or(0);
+                        self.tool_modal = Some(crate::app::ToolModal {
+                            tool: DocTool::DigitalSign,
+                            inputs: vec![path],
+                            params: tools::ToolParams::with_page_count(pc),
+                        });
+                    }
+                }
                 if self.models_missing {
                     if ui.button("Download OCR models").clicked() {
                         let dir = self.models_dir.clone();
@@ -219,6 +327,83 @@ impl DocApp {
                 }
             });
         self.in_doc_tools = open;
+    }
+
+    pub(crate) fn show_signature_verify_window(&mut self, ctx: &egui::Context) {
+        let Some((path, reports)) = self.signature_verify.clone() else {
+            return;
+        };
+        let mut open = true;
+        let mut dismiss = false;
+        let name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("document.pdf");
+        egui::Window::new("Verify signatures")
+            .collapsible(false)
+            .resizable(true)
+            .default_width(420.0)
+            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+            .open(&mut open)
+            .show(ctx, |ui| {
+                ui.label(name);
+                ui.separator();
+                if reports.is_empty() {
+                    ui.label("No digital signatures found");
+                } else {
+                    egui::ScrollArea::vertical()
+                        .max_height(360.0)
+                        .show(ui, |ui| {
+                            for (i, report) in reports.iter().enumerate() {
+                                let valid = tools::signature_valid(report);
+                                ui.horizontal(|ui| {
+                                    ui.strong(format!("Signature {}", i + 1));
+                                    let label = if valid { "Valid" } else { "Invalid" };
+                                    let color = if valid {
+                                        egui::Color32::from_rgb(30, 140, 70)
+                                    } else {
+                                        egui::Color32::from_rgb(200, 50, 50)
+                                    };
+                                    ui.colored_label(color, label);
+                                });
+                                if !report.signer_cn.is_empty() {
+                                    ui.label(&report.signer_cn);
+                                }
+                                if let Some(t) = &report.signing_time {
+                                    ui.label(format!("Signed {t}"));
+                                }
+                                let mut details = Vec::new();
+                                if !report.digest_ok {
+                                    details.push("digest mismatch");
+                                }
+                                if !report.signature_valid {
+                                    details.push("signature invalid");
+                                }
+                                if !report.covers_document {
+                                    details.push("partial coverage");
+                                }
+                                if !report.cert_trust.is_empty() {
+                                    details.push(report.cert_trust.as_str());
+                                }
+                                if !details.is_empty() {
+                                    ui.label(details.join(" · "));
+                                }
+                                ui.add_space(8.0);
+                            }
+                        });
+                }
+                ui.horizontal(|ui| {
+                    if ui.button("Close").clicked() {
+                        dismiss = true;
+                    }
+                });
+            });
+        if dismiss {
+            open = false;
+        }
+        if !open {
+            self.signature_verify = None;
+        }
     }
 }
 

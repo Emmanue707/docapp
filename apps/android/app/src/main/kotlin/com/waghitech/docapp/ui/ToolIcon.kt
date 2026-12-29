@@ -10,6 +10,8 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Draw
 import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.PictureAsPdf
@@ -18,6 +20,7 @@ import androidx.compose.material.icons.outlined.SwapVert
 import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material.icons.outlined.TextSnippet
 import androidx.compose.material.icons.outlined.TouchApp
+import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.ui.graphics.vector.ImageVector
 
 fun toolIcon(tool: DocTool): ImageVector =
@@ -42,6 +45,10 @@ fun toolIcon(tool: DocTool): ImageVector =
         DocTool.WordToPdf -> Icons.Outlined.PictureAsPdf
         DocTool.OdtToPdf -> Icons.Outlined.PictureAsPdf
         DocTool.ExtractText -> Icons.Outlined.TextFields
+        DocTool.ProtectPdf -> Icons.Outlined.Lock
+        DocTool.UnlockPdf -> Icons.Outlined.LockOpen
+        DocTool.VerifySignatures -> Icons.Outlined.VerifiedUser
+        DocTool.PdfToImages -> Icons.Outlined.Image
         DocTool.Share -> Icons.Outlined.TouchApp
         DocTool.Save -> Icons.Outlined.Description
     }

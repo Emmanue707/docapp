@@ -17,8 +17,8 @@ use docsuite_pdf::{
     CertKeyType, CompressOptions, CompressPreset, DigitalSignOptions, ImagePageFit, NewCertParams,
     PageRanges, Pdf, PdfSubFilter, Rgb, SignatureReport, SignatureStamp, add_image, add_text,
     compress_pdf, crop, delete_pages, generate_self_signed, load_identity_from_p12, merge,
-    pdf_info, reorder, rotate, sign_pdf_path, split, split_every, verify_pdf_bytes,
-    visible_signature, write_cert_output,
+    pdf_info, protect_pdf_path, reorder, rotate, sign_pdf_path, split, split_every,
+    unlock_pdf_path, verify_pdf_bytes, visible_signature, write_cert_output,
 };
 use util::{
     ensure_output, ensure_output_dir, field_type_label, parse_order, parse_pages, parse_rect,
@@ -55,6 +55,8 @@ enum Commands {
     Ocr(OcrCmd),
     Models(ModelsCmd),
     Render(RenderCmd),
+    Protect(ProtectCmd),
+    Unlock(UnlockCmd),
 }
 
 #[derive(Args)]
@@ -101,6 +103,30 @@ struct RotateCmd {
     degrees: i32,
     #[arg(short, long)]
     output: PathBuf,
+    #[command(flatten)]
+    force: ForceOpt,
+}
+
+#[derive(Args)]
+struct ProtectCmd {
+    input: PathBuf,
+    #[arg(short, long)]
+    output: PathBuf,
+    #[arg(long)]
+    password: Option<String>,
+    #[arg(long)]
+    owner_password: Option<String>,
+    #[command(flatten)]
+    force: ForceOpt,
+}
+
+#[derive(Args)]
+struct UnlockCmd {
+    input: PathBuf,
+    #[arg(short, long)]
+    output: PathBuf,
+    #[arg(long)]
+    password: Option<String>,
     #[command(flatten)]
     force: ForceOpt,
 }
@@ -384,7 +410,37 @@ fn main() -> Result<()> {
         Commands::Ocr(cmd) => cmd_ocr(cmd, cli.quiet),
         Commands::Models(cmd) => cmd_models(cmd),
         Commands::Render(cmd) => cmd_render(cmd, cli.quiet),
+        Commands::Protect(cmd) => cmd_protect(cmd),
+        Commands::Unlock(cmd) => cmd_unlock(cmd),
     }
+}
+
+fn pdf_password_from_cli(flag: &Option<String>) -> Result<String> {
+    if let Some(pw) = flag {
+        return Ok(pw.clone());
+    }
+    std::env::var("DOCAPP_PDF_PASSWORD")
+        .context("password required: pass --password or set DOCAPP_PDF_PASSWORD")
+}
+
+fn cmd_protect(cmd: ProtectCmd) -> Result<()> {
+    let password = pdf_password_from_cli(&cmd.password)?;
+    ensure_output(&cmd.output, &[&cmd.input], cmd.force.force)?;
+    protect_pdf_path(
+        &cmd.input,
+        &cmd.output,
+        &password,
+        cmd.owner_password.as_deref(),
+    )
+    .map_err(|e| anyhow::anyhow!("{e}"))?;
+    Ok(())
+}
+
+fn cmd_unlock(cmd: UnlockCmd) -> Result<()> {
+    let password = pdf_password_from_cli(&cmd.password)?;
+    ensure_output(&cmd.output, &[&cmd.input], cmd.force.force)?;
+    unlock_pdf_path(&cmd.input, &cmd.output, &password).map_err(|e| anyhow::anyhow!("{e}"))?;
+    Ok(())
 }
 
 fn cmd_render(cmd: RenderCmd, quiet: bool) -> Result<()> {

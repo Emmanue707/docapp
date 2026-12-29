@@ -191,6 +191,17 @@ object ScanBitmapProcessor {
         return adjusted.clamped()
     }
 
+    fun detectAutoCrop(page: ScanPage): ScanCrop {
+        val bitmap = renderPageForEdit(page, 256)
+        try {
+            val pixels = IntArray(bitmap.width * bitmap.height)
+            bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+            return DocumentEdgeDetector.detectFromArgb(pixels, bitmap.width, bitmap.height).asScanCrop()
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
     enum class CropEdge {
         Left,
         Right,

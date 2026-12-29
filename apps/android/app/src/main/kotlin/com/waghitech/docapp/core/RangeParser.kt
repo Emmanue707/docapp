@@ -52,4 +52,7 @@ object RangeParser {
         }
         return Result.success(order)
     }
+
+    fun parsePageList(text: String, pageCount: Int): Result<List<Int>> =
+        parseDeleteInput(text, pageCount)
 }
