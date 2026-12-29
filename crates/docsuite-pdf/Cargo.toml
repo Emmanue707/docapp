@@ -25,6 +25,7 @@ time = { workspace = true }
 ecdsa = { workspace = true, features = ["alloc", "digest", "pem", "pkcs8"] }
 elliptic-curve = { workspace = true }
 rcgen = { workspace = true }
+getrandom = { version = "0.4", default-features = false, features = ["std"] }
 
 [dev-dependencies]
 flate2 = "1.1"

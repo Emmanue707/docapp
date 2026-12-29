@@ -332,6 +332,37 @@ pub fn paint_tool_icon(
             );
             painter.circle_filled(egui::pos2(s.max.x - 4.0, s.min.y + 6.0), 3.0, c);
         }
+        crate::tools::DocTool::ProtectPdf => {
+            let body = egui::Rect::from_center_size(
+                egui::pos2(s.center().x, s.center().y + 2.0),
+                egui::vec2(s.width() * 0.5, s.height() * 0.42),
+            );
+            painter.rect_stroke(body, 2.0, stroke, egui::StrokeKind::Outside);
+            painter.circle_stroke(
+                egui::pos2(s.center().x, s.min.y + s.height() * 0.28),
+                s.width() * 0.22,
+                stroke,
+            );
+        }
+        crate::tools::DocTool::UnlockPdf => {
+            let body = egui::Rect::from_center_size(
+                egui::pos2(s.center().x, s.center().y + 4.0),
+                egui::vec2(s.width() * 0.5, s.height() * 0.38),
+            );
+            painter.rect_stroke(body, 2.0, stroke, egui::StrokeKind::Outside);
+            painter.line_segment(
+                [
+                    egui::pos2(s.center().x, s.min.y + 3.0),
+                    egui::pos2(s.center().x, s.min.y + s.height() * 0.36),
+                ],
+                stroke,
+            );
+            painter.circle_stroke(
+                egui::pos2(s.center().x, s.min.y + s.height() * 0.22),
+                s.width() * 0.18,
+                stroke,
+            );
+        }
     }
     response
 }

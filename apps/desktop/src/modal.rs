@@ -171,6 +171,34 @@ impl DocApp {
                             ui.label("handwriting model missing — download from document tools");
                         }
                     }
+                    DocTool::ProtectPdf => {
+                        ui.add(
+                            egui::TextEdit::singleline(&mut modal.params.pdf_password)
+                                .password(true)
+                                .desired_width(f32::INFINITY),
+                        );
+                        ui.label("user password");
+                        ui.add(
+                            egui::TextEdit::singleline(&mut modal.params.pdf_password_confirm)
+                                .password(true)
+                                .desired_width(f32::INFINITY),
+                        );
+                        ui.label("confirm password");
+                        ui.add(
+                            egui::TextEdit::singleline(&mut modal.params.pdf_owner_password)
+                                .password(true)
+                                .desired_width(f32::INFINITY),
+                        );
+                        ui.label("owner password (optional)");
+                    }
+                    DocTool::UnlockPdf => {
+                        ui.add(
+                            egui::TextEdit::singleline(&mut modal.params.pdf_password)
+                                .password(true)
+                                .desired_width(f32::INFINITY),
+                        );
+                        ui.label("password");
+                    }
                     _ => {}
                 }
                 ui.add_space(10.0);

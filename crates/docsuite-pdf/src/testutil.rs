@@ -60,6 +60,13 @@ pub fn minimal_pdf(pages: u32, page_rotate: Option<i32>) -> Pdf {
         "Pages" => pages_id,
     });
     doc.trailer.set("Root", catalog_id);
+    doc.trailer.set(
+        "ID",
+        Object::Array(vec![
+            Object::string_literal("DOCAPP"),
+            Object::string_literal("DOCAPP"),
+        ]),
+    );
     Pdf::from_document(doc)
 }
 

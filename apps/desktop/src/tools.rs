@@ -10,8 +10,9 @@ use docsuite_ocr::open_recognizer;
 use docsuite_pdf::{
     CompressOptions, CompressPreset, DigitalSignOptions, PageRanges, Pdf, PdfRect, PdfSubFilter,
     SignatureReport, SignatureStamp, add_image, add_text, compress_pdf, crop, delete_pages,
-    load_identity_from_p12, load_identity_from_pem_with_password, merge, reorder, rotate,
-    sign_pdf_path, split, split_every, verify_pdf_bytes, visible_signature,
+    load_identity_from_p12, load_identity_from_pem_with_password, merge, protect_pdf_path, reorder,
+    rotate, sign_pdf_path, split, split_every, unlock_pdf_path, verify_pdf_bytes,
+    visible_signature,
 };
 
 use crate::parse_util::{
@@ -41,6 +42,8 @@ pub enum DocTool {
     OdtToPdf,
     VerifySignatures,
     DigitalSign,
+    ProtectPdf,
+    UnlockPdf,
 }
 
 impl DocTool {
@@ -67,6 +70,8 @@ impl DocTool {
             Self::OdtToPdf => "ODT to PDF",
             Self::VerifySignatures => "Verify signatures",
             Self::DigitalSign => "Digital sign",
+            Self::ProtectPdf => "Protect PDF",
+            Self::UnlockPdf => "Unlock PDF",
         }
     }
 
@@ -84,7 +89,6 @@ impl DocTool {
                 | Self::OdtToPdf
         )
     }
-
 }
 
 pub fn home_tools() -> &'static [DocTool] {
@@ -110,6 +114,8 @@ pub fn home_tools() -> &'static [DocTool] {
         DocTool::OdtToPdf,
         DocTool::VerifySignatures,
         DocTool::DigitalSign,
+        DocTool::ProtectPdf,
+        DocTool::UnlockPdf,
     ]
 }
 
@@ -143,6 +149,8 @@ pub fn default_save_name(tool: DocTool, input: &Path) -> String {
         DocTool::PdfToImages => format!("{stem}-pages"),
         DocTool::VerifySignatures => stem.to_owned(),
         DocTool::DigitalSign => format!("{stem}-signed.pdf"),
+        DocTool::ProtectPdf => format!("{stem}-protected.pdf"),
+        DocTool::UnlockPdf => format!("{stem}-unlocked.pdf"),
     }
 }
 
@@ -212,6 +220,9 @@ pub struct ToolParams {
     pub sign_password: String,
     pub sign_location: String,
     pub digital_visible: bool,
+    pub pdf_password: String,
+    pub pdf_password_confirm: String,
+    pub pdf_owner_password: String,
 }
 
 impl Default for ToolParams {
@@ -258,6 +269,9 @@ impl ToolParams {
             split_every: String::new(),
             handwriting_ocr: false,
             stamp_image: None,
+            pdf_password: String::new(),
+            pdf_password_confirm: String::new(),
+            pdf_owner_password: String::new(),
         }
     }
 }
@@ -612,6 +626,29 @@ pub fn run_tool(
             };
             sign_pdf_path(input, output, &identity, &opts, cancel, progress)
                 .map_err(|e| e.to_string())?;
+        }
+        DocTool::ProtectPdf => {
+            let input = inputs.first().ok_or("no input")?;
+            if params.pdf_password.is_empty() {
+                return Err("password is required".to_owned());
+            }
+            if params.pdf_password != params.pdf_password_confirm {
+                return Err("passwords do not match".to_owned());
+            }
+            let owner = if params.pdf_owner_password.is_empty() {
+                None
+            } else {
+                Some(params.pdf_owner_password.as_str())
+            };
+            protect_pdf_path(input, output, &params.pdf_password, owner)
+                .map_err(|e| e.to_string())?;
+        }
+        DocTool::UnlockPdf => {
+            let input = inputs.first().ok_or("no input")?;
+            if params.pdf_password.is_empty() {
+                return Err("password is required".to_owned());
+            }
+            unlock_pdf_path(input, output, &params.pdf_password).map_err(|e| e.to_string())?;
         }
         DocTool::VerifySignatures => return Err("verify does not write output".to_owned()),
     }

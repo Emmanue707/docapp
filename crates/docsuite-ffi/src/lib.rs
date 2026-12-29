@@ -20,8 +20,8 @@ use docsuite_ocr::{FieldType, predict_type, status as models_status_fn};
 use docsuite_pdf::{
     CompressOptions, CompressPreset, CompressReport, DigitalSignOptions, PageRanges, Pdf, PdfRect,
     PdfSubFilter, Rgb, SignatureReport, SignatureStamp, add_image, add_text, compress_pdf, crop,
-    delete_pages, load_identity_from_p12, merge, pdf_info, reorder, rotate, sign_pdf_path, split,
-    verify_pdf_bytes, visible_signature,
+    delete_pages, load_identity_from_p12, merge, pdf_info, protect_pdf_path, reorder, rotate,
+    sign_pdf_path, split, unlock_pdf_path, verify_pdf_bytes, visible_signature,
 };
 
 #[cfg(feature = "ocrs")]
@@ -301,6 +301,23 @@ impl From<CompressReport> for CompressReportFfi {
             streams_compressed: r.streams_compressed,
         }
     }
+}
+
+#[uniffi::export]
+pub fn protect_pdf_ffi(
+    path: String,
+    output: String,
+    user_password: String,
+    owner_password: Option<String>,
+) -> Result<(), DocsuiteError> {
+    protect_pdf_path(&path, &output, &user_password, owner_password.as_deref())?;
+    Ok(())
+}
+
+#[uniffi::export]
+pub fn unlock_pdf_ffi(path: String, output: String, password: String) -> Result<(), DocsuiteError> {
+    unlock_pdf_path(&path, &output, &password)?;
+    Ok(())
 }
 
 #[uniffi::export]
