@@ -508,17 +508,14 @@ fn cmd_compress(cmd: CompressCmd, quiet: bool) -> Result<()> {
     let cancel = CancelToken::new();
     let progress = progress_sink(quiet);
     let mut pdf = load_pdf(&cmd.input)?;
-    let report = compress_pdf(
-        &mut pdf,
-        &CompressOptions { preset },
-        &cancel,
-        &progress,
-    )
-    .map_err(|e| anyhow::anyhow!("{e}"))?;
+    let report = compress_pdf(&mut pdf, &CompressOptions { preset }, &cancel, &progress)
+        .map_err(|e| anyhow::anyhow!("{e}"))?;
     pdf.save(&cmd.output).context("save pdf")?;
     if !quiet {
         let saved_pct = if report.original_bytes > 0 {
-            (report.original_bytes.saturating_sub(report.compressed_bytes)) as f64
+            (report
+                .original_bytes
+                .saturating_sub(report.compressed_bytes)) as f64
                 / report.original_bytes as f64
                 * 100.0
         } else {

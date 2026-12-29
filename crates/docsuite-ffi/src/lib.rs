@@ -18,10 +18,10 @@ use docsuite_models::{
 use docsuite_ocr::open_recognizer;
 use docsuite_ocr::{FieldType, predict_type, status as models_status_fn};
 use docsuite_pdf::{
-    CompressOptions, CompressPreset, CompressReport, DigitalSignOptions, PageRanges, Pdf,
-    PdfRect, PdfSubFilter, Rgb, SignatureReport, SignatureStamp, add_image, add_text,
-    compress_pdf, crop, delete_pages, load_identity_from_p12, merge, pdf_info, reorder, rotate,
-    sign_pdf_path, split, verify_pdf_bytes, visible_signature,
+    CompressOptions, CompressPreset, CompressReport, DigitalSignOptions, PageRanges, Pdf, PdfRect,
+    PdfSubFilter, Rgb, SignatureReport, SignatureStamp, add_image, add_text, compress_pdf, crop,
+    delete_pages, load_identity_from_p12, merge, pdf_info, reorder, rotate, sign_pdf_path, split,
+    verify_pdf_bytes, visible_signature,
 };
 
 #[cfg(feature = "ocrs")]

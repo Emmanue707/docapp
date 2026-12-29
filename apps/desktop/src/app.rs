@@ -433,11 +433,7 @@ impl DocApp {
             match res {
                 Ok(()) => {
                     if let Some(path) = self.pending_tool_result.take() {
-                        let detail = self
-                            .tool_run_detail
-                            .lock()
-                            .ok()
-                            .and_then(|g| g.clone());
+                        let detail = self.tool_run_detail.lock().ok().and_then(|g| g.clone());
                         let message = detail.unwrap_or_else(|| "done —".to_owned());
                         self.result_banner = Some(ResultBanner {
                             message,

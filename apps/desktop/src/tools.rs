@@ -9,7 +9,8 @@ use docsuite_core::{CancelToken, ProgressSink};
 use docsuite_ocr::open_recognizer;
 use docsuite_pdf::{
     CompressOptions, CompressPreset, PageRanges, Pdf, PdfRect, SignatureStamp, add_image, add_text,
-    compress_pdf, crop, delete_pages, merge, reorder, rotate, split, split_every, visible_signature,
+    compress_pdf, crop, delete_pages, merge, reorder, rotate, split, split_every,
+    visible_signature,
 };
 
 use crate::parse_util::{

@@ -72,14 +72,7 @@ pub fn compress_pdf(
     let quality = options.preset.jpeg_quality();
 
     for (i, id) in ids.iter().enumerate() {
-        step(
-            cancel,
-            progress,
-            &mut state,
-            i as u64,
-            total,
-            "compress",
-        )?;
+        step(cancel, progress, &mut state, i as u64, total, "compress")?;
         let doc = pdf.document_mut();
         let Some(Object::Stream(stream)) = doc.objects.get_mut(id) else {
             continue;
@@ -107,9 +100,7 @@ pub fn compress_pdf(
 
 fn document_byte_len(pdf: &mut Pdf) -> Result<usize> {
     let mut buf = Vec::new();
-    pdf.document_mut()
-        .save_to(&mut buf)
-        .map_err(io_err)?;
+    pdf.document_mut().save_to(&mut buf).map_err(io_err)?;
     Ok(buf.len())
 }
 
@@ -126,7 +117,11 @@ fn is_image_xobject(stream: &Stream) -> bool {
 }
 
 fn image_should_skip(dict: &Dictionary) -> bool {
-    if dict.get(b"ImageMask").and_then(Object::as_bool).unwrap_or(false) {
+    if dict
+        .get(b"ImageMask")
+        .and_then(Object::as_bool)
+        .unwrap_or(false)
+    {
         return true;
     }
     if dict.get(b"SMask").is_ok() || dict.get(b"Mask").is_ok() {
@@ -267,7 +262,9 @@ fn try_reencode_image(stream: &mut Stream, max_dim: u32, quality: u8) -> Result<
     if jpeg.len() >= old_len {
         return Ok(false);
     }
-    stream.dict.set("Filter", Object::Name(b"DCTDecode".to_vec()));
+    stream
+        .dict
+        .set("Filter", Object::Name(b"DCTDecode".to_vec()));
     stream.dict.remove(b"DecodeParms");
     stream.dict.set("Width", Object::Integer(w as i64));
     stream.dict.set("Height", Object::Integer(h as i64));
@@ -288,12 +285,7 @@ fn downsample_if_needed(img: RgbImage, max_dim: u32) -> RgbImage {
     let scale = max_dim as f32 / longest as f32;
     let nw = ((w as f32 * scale).round() as u32).max(1);
     let nh = ((h as f32 * scale).round() as u32).max(1);
-    image::imageops::resize(
-        &img,
-        nw,
-        nh,
-        image::imageops::FilterType::Triangle,
-    )
+    image::imageops::resize(&img, nw, nh, image::imageops::FilterType::Triangle)
 }
 
 fn encode_jpeg(rgb: &RgbImage, quality: u8) -> Result<Vec<u8>> {
@@ -320,8 +312,8 @@ fn is_dct_jpeg_stream(stream: &Stream) -> bool {
 
 fn decode_image_stream(stream: &Stream, width: u32, height: u32) -> Result<RgbImage> {
     if is_dct_jpeg_stream(stream) {
-        let dyn_img = image::load_from_memory(&stream.content)
-            .map_err(|e| Error::Pdf(e.to_string()))?;
+        let dyn_img =
+            image::load_from_memory(&stream.content).map_err(|e| Error::Pdf(e.to_string()))?;
         return Ok(dyn_img.to_rgb8());
     }
     let data = stream
@@ -333,9 +325,7 @@ fn decode_image_stream(stream: &Stream, width: u32, height: u32) -> Result<RgbIm
     }
     let cs = stream.dict.get(b"ColorSpace").ok();
     match cs {
-        Some(Object::Name(name)) if name == b"DeviceGray" => {
-            gray_to_rgb(&data, width, height)
-        }
+        Some(Object::Name(name)) if name == b"DeviceGray" => gray_to_rgb(&data, width, height),
         Some(Object::Name(name)) if name == b"DeviceRGB" => {
             rgb_raw_to_image(&data, width, height, 3)
         }
@@ -443,7 +433,14 @@ mod tests {
                 Operation::new("q", vec![]),
                 Operation::new(
                     "cm",
-                    vec![400.into(), 0.into(), 0.into(), 400.into(), 50.into(), 50.into()],
+                    vec![
+                        400.into(),
+                        0.into(),
+                        0.into(),
+                        400.into(),
+                        50.into(),
+                        50.into(),
+                    ],
                 ),
                 Operation::new("Do", vec![Object::Name(b"Im1".to_vec())]),
                 Operation::new("Q", vec![]),
@@ -454,8 +451,7 @@ mod tests {
                 Operation::new("ET", vec![]),
             ],
         };
-        let content_id =
-            doc.add_object(Stream::new(dictionary! {}, content.encode().unwrap()));
+        let content_id = doc.add_object(Stream::new(dictionary! {}, content.encode().unwrap()));
         let page_id = doc.add_object(dictionary! {
             "Type" => "Page",
             "Parent" => pages_id,
@@ -483,13 +479,7 @@ mod tests {
 
     fn report_for(pdf: &mut Pdf, preset: CompressPreset) -> CompressReport {
         let cancel = CancelToken::new();
-        compress_pdf(
-            pdf,
-            &CompressOptions { preset },
-            &cancel,
-            &None,
-        )
-        .unwrap()
+        compress_pdf(pdf, &CompressOptions { preset }, &cancel, &None).unwrap()
     }
 
     #[test]
@@ -554,8 +544,7 @@ mod tests {
                 Operation::new("Q", vec![]),
             ],
         };
-        let content_id =
-            doc.add_object(Stream::new(dictionary! {}, content.encode().unwrap()));
+        let content_id = doc.add_object(Stream::new(dictionary! {}, content.encode().unwrap()));
         let page_id = doc.add_object(dictionary! {
             "Type" => "Page",
             "Parent" => pages_id,
