@@ -52,6 +52,14 @@
     <string name="dismiss">Dismiss</string>
     <string name="images_to_pdf">Images to PDF</string>
     <string name="scan_to_pdf">Scan to PDF</string>
+    <string name="camera_ocr">Camera OCR</string>
+    <string name="camera_ocr_title">Camera OCR</string>
+    <string name="camera_ocr_crop">Crop</string>
+    <string name="camera_ocr_no_text">No text detected — try rotating, cropping, or better lighting.</string>
+    <string name="camera_ocr_result_label">Recognized text</string>
+    <string name="camera_ocr_retake">Retake</string>
+    <string name="camera_ocr_take_photo">Take photo</string>
+    <string name="text_copied">Text copied</string>
     <string name="scan_review_title">Scan review</string>
     <string name="scan_add_page">Add page</string>
     <string name="scan_save_pdf">Save PDF</string>

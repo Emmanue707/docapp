@@ -118,6 +118,7 @@ fun toolLabel(tool: DocTool): String =
         DocTool.AddImage -> stringResource(R.string.add_image)
         DocTool.Sign -> stringResource(R.string.sign)
         DocTool.Ocr -> stringResource(R.string.make_searchable)
+        DocTool.CameraOcr -> stringResource(R.string.camera_ocr)
         DocTool.ScanToPdf -> stringResource(R.string.scan_to_pdf)
         DocTool.ImagesToPdf -> stringResource(R.string.images_to_pdf)
         DocTool.OdtToWord -> stringResource(R.string.odt_to_word)

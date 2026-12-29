@@ -97,7 +97,7 @@ fun ScanReviewScreen(
             }
         }
         if (page != null) {
-            ScanPagePreview(
+            ScanPageEditPreview(
                 page = page,
                 modifier = Modifier.weight(1f).fillMaxWidth().padding(8.dp),
                 onCropEdgeDrag = onCropEdgeDrag,
@@ -213,7 +213,7 @@ private fun PageThumb(
 }
 
 @Composable
-private fun ScanPagePreview(
+fun ScanPageEditPreview(
     page: ScanPage,
     onCropEdgeDrag: (ScanBitmapProcessor.CropEdge, Float) -> Unit,
     modifier: Modifier = Modifier,

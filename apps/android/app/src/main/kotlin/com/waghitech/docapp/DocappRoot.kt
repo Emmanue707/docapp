@@ -25,6 +25,8 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -43,6 +45,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.waghitech.docapp.core.CameraOcrText
 import com.waghitech.docapp.core.DocEngine
 import com.waghitech.docapp.core.DownloadOutput
 import com.waghitech.docapp.core.ModelDownloader
@@ -60,6 +63,7 @@ import com.waghitech.docapp.core.ToolMime
 import com.waghitech.docapp.core.ToolParams
 import com.waghitech.docapp.core.ToolRunner
 import com.waghitech.docapp.core.UriFiles
+import com.waghitech.docapp.ui.CameraOcrScreen
 import com.waghitech.docapp.ui.DocTool
 import com.waghitech.docapp.ui.HomeScreen
 import com.waghitech.docapp.ui.ResultCard
@@ -80,11 +84,13 @@ private sealed interface Screen {
     data object Home : Screen
     data object Viewer : Screen
     data object ScanReview : Screen
+    data object CameraOcr : Screen
 }
 
 private enum class ScanCameraMode {
     FirstPage,
     AddPage,
+    CameraOcr,
 }
 
 private data class QueuedTool(
@@ -152,6 +158,12 @@ fun DocappRoot(
     var scanSelected by remember { mutableIntStateOf(0) }
     var scanCameraMode by remember { mutableStateOf<ScanCameraMode?>(null) }
     var pendingCapture by remember { mutableStateOf<File?>(null) }
+    var cameraOcrPage by remember { mutableStateOf<ScanPage?>(null) }
+    var cameraOcrCropEnabled by remember { mutableStateOf(false) }
+    var cameraOcrText by remember { mutableStateOf("") }
+    var cameraOcrShowEmpty by remember { mutableStateOf(false) }
+    var pendingCameraOcrExtract by remember { mutableStateOf(false) }
+    val snackbarHostState = remember { SnackbarHostState() }
 
     fun fail(msg: String) {
         Log.e("Docapp", msg)
@@ -205,6 +217,20 @@ fun DocappRoot(
         scanCameraMode = null
     }
 
+    fun clearCameraOcrSession() {
+        cameraOcrPage?.let { ScanFiles.cleanupPages(listOf(it)) }
+        cameraOcrPage = null
+        cameraOcrText = ""
+        cameraOcrShowEmpty = false
+        cameraOcrCropEnabled = false
+        pendingCameraOcrExtract = false
+    }
+
+    fun finishCameraOcr() {
+        clearCameraOcrSession()
+        screen = Screen.Home
+    }
+
     fun finishScanReview() {
         clearScanSession()
         screen = Screen.Home
@@ -249,6 +275,14 @@ fun DocappRoot(
                     scanPages = scanPages + page
                     scanSelected = scanPages.lastIndex
                 }
+                ScanCameraMode.CameraOcr -> {
+                    cameraOcrPage?.let { ScanFiles.cleanupPages(listOf(it)) }
+                    cameraOcrPage = page
+                    cameraOcrText = ""
+                    cameraOcrShowEmpty = false
+                    cameraOcrCropEnabled = false
+                    screen = Screen.CameraOcr
+                }
                 null -> ScanFiles.deleteQuietly(file)
             }
         }
@@ -291,6 +325,13 @@ fun DocappRoot(
         } else {
             cameraPermLauncher.launch(Manifest.permission.CAMERA)
         }
+    }
+
+    fun requestCameraOcrCapture(clearExisting: Boolean = false) {
+        if (clearExisting) {
+            clearCameraOcrSession()
+        }
+        requestScanCapture(ScanCameraMode.CameraOcr)
     }
 
     val openDoc =
@@ -497,6 +538,46 @@ fun DocappRoot(
             }
     }
 
+    fun runCameraOcrExtract() {
+        val page = cameraOcrPage ?: return
+        when {
+            !models.ready() -> {
+                pendingCameraOcrExtract = true
+                optDialog = "models"
+                return
+            }
+            handwritingOcr && !models.handwritingReady() -> {
+                pendingCameraOcrExtract = true
+                optDialog = "handwriting_models"
+                return
+            }
+        }
+        pendingCameraOcrExtract = false
+        runJob {
+            val export = File(ScanFiles.cameraDir(context), "ocr-${System.nanoTime()}.jpg")
+            try {
+                withContext(Dispatchers.Default) {
+                    ScanBitmapProcessor.exportPageToJpeg(page, export)
+                }
+                val cancel = cancelHandle ?: return@runJob
+                val text =
+                    engine
+                        .ocr(
+                            export.absolutePath,
+                            models.modelsDir.absolutePath,
+                            handwritingOcr,
+                            cancel,
+                            progressListener,
+                        ).getOrThrow()
+                val normalized = CameraOcrText.normalize(text)
+                cameraOcrText = normalized
+                cameraOcrShowEmpty = CameraOcrText.isEmptyResult(normalized)
+            } finally {
+                export.delete()
+            }
+        }
+    }
+
     suspend fun persistProducedFiles(produced: List<ProducedFile>) {
         val saved = mutableListOf<Pair<Uri, String>>()
         val taken = mutableSetOf<String>()
@@ -613,6 +694,7 @@ fun DocappRoot(
     fun startHomeTool(tool: DocTool) {
         when (tool) {
             DocTool.ScanToPdf -> requestScanCapture(ScanCameraMode.FirstPage)
+            DocTool.CameraOcr -> requestCameraOcrCapture()
             else -> {
                 pendingTool = tool
                 val types = ToolMime.openTypes(tool)
@@ -666,6 +748,7 @@ fun DocappRoot(
     }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             when (screen) {
                 Screen.Viewer ->
@@ -706,6 +789,15 @@ fun DocappRoot(
                                 enabled = scanPages.isNotEmpty() && !busy,
                             ) {
                                 Text(stringResource(R.string.scan_save_pdf))
+                            }
+                        },
+                    )
+                Screen.CameraOcr ->
+                    TopAppBar(
+                        title = { Text(stringResource(R.string.camera_ocr_title)) },
+                        navigationIcon = {
+                            TextButton(onClick = { finishCameraOcr() }) {
+                                Text(stringResource(R.string.back))
                             }
                         },
                     )
@@ -791,6 +883,48 @@ fun DocappRoot(
                             updateScanPage(scanSelected) { it.copy(filter = filter) }
                         },
                     )
+                Screen.CameraOcr -> {
+                    val page = cameraOcrPage
+                    if (page != null) {
+                        CameraOcrScreen(
+                            page = page,
+                            cropEnabled = cameraOcrCropEnabled,
+                            onCropEnabled = { cameraOcrCropEnabled = it },
+                            handwriting = handwritingOcr,
+                            onHandwriting = { handwritingOcr = it },
+                            onRotate = {
+                                cameraOcrPage = cameraOcrPage?.rotateClockwise()
+                                cameraOcrShowEmpty = false
+                            },
+                            onResetCrop = {
+                                cameraOcrPage = cameraOcrPage?.copy(crop = ScanCrop.Full)
+                            },
+                            onCropEdgeDrag = { edge, delta ->
+                                val current = cameraOcrPage ?: return@CameraOcrScreen
+                                cameraOcrPage =
+                                    current.copy(
+                                        crop =
+                                            ScanBitmapProcessor.adjustCropEdge(
+                                                current.crop,
+                                                edge,
+                                                delta,
+                                            ),
+                                    )
+                            },
+                            ocrText = cameraOcrText,
+                            onOcrTextChange = { cameraOcrText = it },
+                            showEmptyHint = cameraOcrShowEmpty,
+                            extracting = busy,
+                            onExtract = { runCameraOcrExtract() },
+                            onRetake = { requestCameraOcrCapture(clearExisting = true) },
+                            onCopied = {
+                                scope.launch {
+                                    snackbarHostState.showSnackbar(context.getString(R.string.text_copied))
+                                }
+                            },
+                        )
+                    }
+                }
             }
             if (busy) {
                 Column(Modifier.fillMaxWidth().padding(16.dp)) {
@@ -889,6 +1023,11 @@ fun DocappRoot(
         onPickP12 = { pickSignP12.launch(arrayOf("*/*")) },
         stampImage = stampImage,
         onPickStamp = { pickStampImage.launch(arrayOf("image/*")) },
+        onTakePhotoForOcr = {
+            optDialog = null
+            queued = null
+            requestCameraOcrCapture()
+        },
         onDownloadModels = {
             scope.launch {
                 busy = true
@@ -901,7 +1040,12 @@ fun DocappRoot(
                         }
                     }.onFailure { fail(it.message ?: "Model download failed") }
                     if (models.ready()) {
-                        optDialog = "ocr_opts"
+                        if (pendingCameraOcrExtract) {
+                            optDialog = null
+                            runCameraOcrExtract()
+                        } else {
+                            optDialog = "ocr_opts"
+                        }
                     }
                 } catch (e: CancellationException) {
                     throw e
@@ -926,7 +1070,12 @@ fun DocappRoot(
                         }
                     }.onFailure { fail(it.message ?: "Model download failed") }
                     if (models.handwritingReady()) {
-                        optDialog = "ocr_opts"
+                        if (pendingCameraOcrExtract) {
+                            optDialog = null
+                            runCameraOcrExtract()
+                        } else {
+                            optDialog = "ocr_opts"
+                        }
                     }
                 } catch (e: CancellationException) {
                     throw e
@@ -1012,6 +1161,7 @@ private fun promptOptions(
             DocTool.Merge,
             DocTool.ImagesToPdf,
             DocTool.ScanToPdf,
+            DocTool.CameraOcr,
             -> "run_merge"
             DocTool.OdtToWord,
             DocTool.WordToOdt,
@@ -1118,6 +1268,7 @@ private fun optionDialogs(
     onPickP12: () -> Unit,
     stampImage: File?,
     onPickStamp: () -> Unit,
+    onTakePhotoForOcr: () -> Unit,
     onDownloadModels: () -> Unit,
     onDownloadHandwriting: () -> Unit,
     onConfirm: (String) -> Unit,
@@ -1226,6 +1377,9 @@ private fun optionDialogs(
                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     Checkbox(checked = handwritingOcr, onCheckedChange = onHandwriting)
                     Text(stringResource(R.string.handwriting_ocr))
+                }
+                TextButton(onClick = onTakePhotoForOcr) {
+                    Text(stringResource(R.string.camera_ocr_take_photo))
                 }
             }
         "stamp_image_pick" ->

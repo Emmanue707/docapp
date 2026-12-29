@@ -98,6 +98,7 @@ class ToolRunner(
                 DocTool.ScanToPdf,
                 -> imagesToPdf(input, stem, cancel, progress)
                 DocTool.Ocr -> ocr(input, stem, params, cancel, progress)
+                DocTool.CameraOcr -> error("not runnable")
                 DocTool.ExtractText -> extractText(input, stem)
                 DocTool.Share,
                 DocTool.Save,

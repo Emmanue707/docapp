@@ -11,6 +11,7 @@ import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Draw
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Layers
+import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.outlined.RotateRight
 import androidx.compose.material.icons.outlined.SwapVert
@@ -33,6 +34,7 @@ fun toolIcon(tool: DocTool): ImageVector =
         DocTool.AddImage -> Icons.Outlined.Image
         DocTool.Sign -> Icons.Outlined.Draw
         DocTool.Ocr -> Icons.Outlined.Article
+        DocTool.CameraOcr -> Icons.Outlined.PhotoCamera
         DocTool.ScanToPdf -> Icons.Outlined.CameraAlt
         DocTool.ImagesToPdf -> Icons.Outlined.PictureAsPdf
         DocTool.OdtToWord -> Icons.Outlined.Description

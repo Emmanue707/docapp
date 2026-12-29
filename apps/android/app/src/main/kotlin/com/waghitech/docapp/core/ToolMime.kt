@@ -19,7 +19,9 @@ object ToolMime {
             DocTool.Ocr,
             DocTool.ExtractText,
             -> arrayOf("application/pdf")
-            DocTool.ScanToPdf -> arrayOf("image/*")
+            DocTool.ScanToPdf,
+            DocTool.CameraOcr,
+            -> arrayOf("image/*")
             DocTool.ImagesToPdf -> arrayOf("image/*")
             DocTool.OdtToWord ->
                 arrayOf(
@@ -52,6 +54,7 @@ object ToolMime {
         when (tool) {
             DocTool.PdfToWord -> "pdf_word"
             DocTool.ScanToPdf -> "scan_pdf"
+            DocTool.CameraOcr -> "camera_ocr"
             DocTool.ImagesToPdf -> "images_pdf"
             DocTool.OdtToWord -> "odt_word"
             DocTool.WordToOdt -> "word_odt"
@@ -75,6 +78,7 @@ object ToolMime {
             DocTool.AddImage,
             DocTool.Sign,
             DocTool.Ocr,
+            DocTool.CameraOcr,
             DocTool.ScanToPdf,
             DocTool.ImagesToPdf,
             DocTool.OdtToWord,

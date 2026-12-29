@@ -81,6 +81,7 @@ class ScanSessionTest {
     fun scanToolOnHomeGrid() {
         assertTrue(ToolMime.homeTools().contains(DocTool.ScanToPdf))
         assertEquals("tool_scan_pdf", ToolMime.testTag(DocTool.ScanToPdf))
+        assertTrue(ToolMime.homeTools().contains(DocTool.CameraOcr))
     }
 
     @Test
