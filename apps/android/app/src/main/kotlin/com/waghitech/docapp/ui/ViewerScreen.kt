@@ -15,8 +15,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -26,6 +33,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,6 +45,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.waghitech.docapp.R
 import com.waghitech.docapp.core.CacheSizer
@@ -44,6 +54,7 @@ import com.waghitech.docapp.core.DocEngine
 import com.waghitech.docapp.core.PdfRenderHelper
 import com.waghitech.docapp.core.UriFiles
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import uniffi.docsuite_ffi.CancelHandle
@@ -60,7 +71,7 @@ fun ViewerScreen(
         UriFiles.isImage(mime) -> ImageViewer(workFile)
         UriFiles.isWord(mime, displayName) || UriFiles.isOdt(mime, displayName) ->
             OfficePreviewViewer(workFile, mime, displayName, engine, onVisiblePage)
-        else -> PdfViewer(workFile, onVisiblePage)
+        else -> PdfViewer(workFile, engine, onVisiblePage)
     }
 }
 
@@ -263,7 +274,7 @@ private fun OfficePreviewViewer(
         else -> {
             val pdf = previewPdf
             if (pdf != null) {
-                PdfViewer(pdf, onVisiblePage)
+                PdfViewer(pdf, engine, onVisiblePage)
             }
         }
     }
@@ -272,21 +283,152 @@ private fun OfficePreviewViewer(
 @Composable
 private fun PdfViewer(
     file: File,
+    engine: DocEngine,
     onVisiblePage: (Int) -> Unit,
 ) {
     val screenWidthDp = LocalConfiguration.current.screenWidthDp
     val widthPx = with(LocalDensity.current) { screenWidthDp.dp.roundToPx() }
     val context = LocalContext.current
     val cacheBytes = remember { CacheSizer.bitmapCacheMaxBytes(context) }
-    val helperResult = remember(file) { runCatching { PdfRenderHelper(file, cacheBytes) } }
+    var viewFile by remember(file) { mutableStateOf(file) }
+    var unlockedCache by remember(file) { mutableStateOf<File?>(null) }
+    var needsPassword by remember(file) { mutableStateOf(false) }
+    var password by remember { mutableStateOf("") }
+    var passwordVisible by remember { mutableStateOf(false) }
+    var unlockError by remember { mutableStateOf<String?>(null) }
+    var unlocking by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    val helperResult = remember(viewFile) { runCatching { PdfRenderHelper(viewFile, cacheBytes) } }
+    val loadError = helperResult.exceptionOrNull()
+
+    LaunchedEffect(loadError, viewFile) {
+        needsPassword = loadError is SecurityException
+    }
+
+    DisposableEffect(unlockedCache) {
+        onDispose { unlockedCache?.delete() }
+    }
+
+    if (needsPassword && helperResult.isFailure) {
+        val transformation =
+            if (passwordVisible) {
+                VisualTransformation.None
+            } else {
+                PasswordVisualTransformation()
+            }
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Column(
+                modifier = Modifier.padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    text = stringResource(R.string.pdf_password_protected_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    textAlign = TextAlign.Center,
+                )
+                Text(
+                    text = stringResource(R.string.pdf_password_protected_hint),
+                    style = MaterialTheme.typography.bodyMedium,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(top = 8.dp, bottom = 16.dp),
+                )
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = {
+                        password = it
+                        unlockError = null
+                    },
+                    label = { Text(stringResource(R.string.pdf_password)) },
+                    visualTransformation = transformation,
+                    trailingIcon = {
+                        IconButton(onClick = { passwordVisible = !passwordVisible }) {
+                            Icon(
+                                imageVector =
+                                    if (passwordVisible) {
+                                        Icons.Outlined.VisibilityOff
+                                    } else {
+                                        Icons.Outlined.Visibility
+                                    },
+                                contentDescription =
+                                    stringResource(
+                                        if (passwordVisible) {
+                                            R.string.hide_password
+                                        } else {
+                                            R.string.show_password
+                                        },
+                                    ),
+                            )
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                )
+                unlockError?.let { msg ->
+                    Text(
+                        text = msg,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                }
+                Button(
+                    onClick = {
+                        if (password.isBlank() || unlocking) {
+                            return@Button
+                        }
+                        unlocking = true
+                        unlockError = null
+                        val attempt = password
+                        scope.launch {
+                            val out = File(context.cacheDir, "viewer-unlock-${System.nanoTime()}.pdf")
+                            val result =
+                                withContext(Dispatchers.IO) {
+                                    engine.unlockPdf(file.absolutePath, out.absolutePath, attempt)
+                                }
+                            unlocking = false
+                            result
+                                .onSuccess {
+                                    unlockedCache = out
+                                    viewFile = out
+                                    needsPassword = false
+                                    password = ""
+                                }
+                                .onFailure { err ->
+                                    out.delete()
+                                    val msg = err.message.orEmpty().lowercase()
+                                    unlockError =
+                                        if (msg.contains("incorrect")) {
+                                            context.getString(R.string.pdf_wrong_password)
+                                        } else {
+                                            err.message
+                                                ?: context.getString(R.string.pdf_open_failed)
+                                        }
+                                }
+                        }
+                    },
+                    enabled = password.isNotBlank() && !unlocking,
+                    modifier = Modifier.padding(top = 16.dp),
+                ) {
+                    Text(
+                        if (unlocking) {
+                            stringResource(R.string.working)
+                        } else {
+                            stringResource(R.string.unlock)
+                        },
+                    )
+                }
+            }
+        }
+        return
+    }
+
     val helper = helperResult.getOrNull()
 
     if (helper == null) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text(
-                text =
-                    helperResult.exceptionOrNull()?.message
-                        ?: stringResource(R.string.pdf_open_failed),
+                text = loadError?.message ?: stringResource(R.string.pdf_open_failed),
                 style = MaterialTheme.typography.bodyLarge,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.padding(24.dp),
@@ -298,9 +440,9 @@ private fun PdfViewer(
     DisposableEffect(helper) {
         onDispose { helper.close() }
     }
-    val bitmaps = remember(file) { mutableStateMapOf<Int, Bitmap>() }
-    val pageErrors = remember(file) { mutableStateMapOf<Int, String>() }
-    var loadingPages by remember(file) { mutableStateOf(setOf<Int>()) }
+    val bitmaps = remember(viewFile) { mutableStateMapOf<Int, Bitmap>() }
+    val pageErrors = remember(viewFile) { mutableStateMapOf<Int, String>() }
+    var loadingPages by remember(viewFile) { mutableStateOf(setOf<Int>()) }
     val listState = rememberLazyListState()
     LaunchedEffect(listState.firstVisibleItemIndex) {
         val page = listState.firstVisibleItemIndex + 1

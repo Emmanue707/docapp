@@ -8,6 +8,8 @@ import uniffi.docsuite_ffi.ProgressListener
 import uniffi.docsuite_ffi.CompressPresetFfi
 import uniffi.docsuite_ffi.CompressReportFfi
 import uniffi.docsuite_ffi.compressPdfFfi
+import uniffi.docsuite_ffi.protectPdfFfi
+import uniffi.docsuite_ffi.unlockPdfFfi
 import uniffi.docsuite_ffi.cropPages
 import uniffi.docsuite_ffi.deletePagesFfi
 import uniffi.docsuite_ffi.extractTextLayer
@@ -60,6 +62,25 @@ class DocEngine {
     ): Result<Unit> = onIo {
         rotate(path, pages.map { it.toUInt() }, degrees, output, cancel, progress)
     }
+
+    suspend fun protectPdf(
+        path: String,
+        output: String,
+        userPassword: String,
+        ownerPassword: String?,
+    ): Result<Unit> = onIo {
+        protectPdfFfi(
+            path,
+            output,
+            userPassword,
+            ownerPassword?.takeIf { it.isNotEmpty() },
+        )
+    }
+
+    suspend fun unlockPdf(path: String, output: String, password: String): Result<Unit> =
+        onIo {
+            unlockPdfFfi(path, output, password)
+        }
 
     suspend fun compressPdf(
         path: String,

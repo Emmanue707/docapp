@@ -18,6 +18,8 @@ object ToolMime {
             DocTool.PdfToWord,
             DocTool.Ocr,
             DocTool.ExtractText,
+            DocTool.ProtectPdf,
+            DocTool.UnlockPdf,
             DocTool.VerifySignatures,
             DocTool.PdfToImages,
             -> arrayOf("application/pdf")
@@ -90,6 +92,8 @@ object ToolMime {
             DocTool.WordToPdf,
             DocTool.OdtToPdf,
             DocTool.ExtractText,
+            DocTool.ProtectPdf,
+            DocTool.UnlockPdf,
             DocTool.VerifySignatures,
             DocTool.PdfToImages,
         )

@@ -68,6 +68,10 @@ sealed class ToolParams {
         val pageSpec: String?,
         val pageCount: Int,
     ) : ToolParams()
+
+    data class Protect(val password: String, val ownerPassword: String?) : ToolParams()
+
+    data class Unlock(val password: String) : ToolParams()
 }
 
 class ToolRunner(
@@ -107,6 +111,8 @@ class ToolRunner(
                 DocTool.CameraOcr -> error("not runnable")
                 DocTool.ExtractText -> extractText(input, stem)
                 DocTool.PdfToImages -> pdfToImages(input, stem, params, progress)
+                DocTool.ProtectPdf -> protect(input, stem, params)
+                DocTool.UnlockPdf -> unlock(input, stem, params)
                 DocTool.VerifySignatures -> error("verify is interactive")
                 DocTool.Share,
                 DocTool.Save,
@@ -557,6 +563,38 @@ class ToolRunner(
     }
 
     private fun contextCountLine(count: Int, folder: String): String = "$count images → $folder"
+
+    private suspend fun protect(
+        input: ToolInput,
+        stem: String,
+        params: ToolParams,
+    ): List<ProducedFile> {
+        val p = params as? ToolParams.Protect ?: error("protect params")
+        val name = OutputNames.protected(stem)
+        val out = File(workDir, name)
+        engine
+            .protectPdf(
+                input.files.single().absolutePath,
+                out.absolutePath,
+                p.password,
+                p.ownerPassword,
+            ).getOrThrow()
+        return listOf(ProducedFile(out, name, "application/pdf"))
+    }
+
+    private suspend fun unlock(
+        input: ToolInput,
+        stem: String,
+        params: ToolParams,
+    ): List<ProducedFile> {
+        val p = params as? ToolParams.Unlock ?: error("unlock params")
+        val name = OutputNames.unlocked(stem)
+        val out = File(workDir, name)
+        engine
+            .unlockPdf(input.files.single().absolutePath, out.absolutePath, p.password)
+            .getOrThrow()
+        return listOf(ProducedFile(out, name, "application/pdf"))
+    }
 
     private suspend fun extractText(
         input: ToolInput,

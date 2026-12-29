@@ -17,7 +17,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
@@ -44,6 +48,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.waghitech.docapp.core.CameraOcrText
 import com.waghitech.docapp.core.DocEngine
@@ -143,6 +148,10 @@ fun DocappRoot(
     var optDialog by remember { mutableStateOf<String?>(null) }
     var handwritingOcr by remember { mutableStateOf(false) }
     var signPassword by remember { mutableStateOf("") }
+    var pdfToolPassword by remember { mutableStateOf("") }
+    var pdfToolPasswordConfirm by remember { mutableStateOf("") }
+    var pdfToolOwnerPassword by remember { mutableStateOf("") }
+    var pdfToolPasswordVisible by remember { mutableStateOf(false) }
     var signP12 by remember { mutableStateOf<File?>(null) }
     var signName by remember { mutableStateOf("Signed") }
     var signReason by remember { mutableStateOf("") }
@@ -1039,6 +1048,14 @@ fun DocappRoot(
         onSignReason = { signReason = it },
         signPassword = signPassword,
         onSignPassword = { signPassword = it },
+        pdfToolPassword = pdfToolPassword,
+        onPdfToolPassword = { pdfToolPassword = it },
+        pdfToolPasswordConfirm = pdfToolPasswordConfirm,
+        onPdfToolPasswordConfirm = { pdfToolPasswordConfirm = it },
+        pdfToolOwnerPassword = pdfToolOwnerPassword,
+        onPdfToolOwnerPassword = { pdfToolOwnerPassword = it },
+        pdfToolPasswordVisible = pdfToolPasswordVisible,
+        onPdfToolPasswordVisible = { pdfToolPasswordVisible = it },
         signP12 = signP12,
         onPickP12 = { pickSignP12.launch(arrayOf("*/*")) },
         stampImage = stampImage,
@@ -1129,6 +1146,10 @@ fun DocappRoot(
                 optDialog = "handwriting_models"
                 return@optionDialogs
             }
+            if (key == "protect_opts" && pdfToolPassword != pdfToolPasswordConfirm) {
+                fail(context.getString(R.string.passwords_mismatch))
+                return@optionDialogs
+            }
             optDialog = null
             val params =
                 paramsFromDialog(
@@ -1150,6 +1171,8 @@ fun DocappRoot(
                     visiblePage,
                     pdfImagesAllPages,
                     pdfImageFormat,
+                    pdfToolPassword,
+                    pdfToolOwnerPassword,
                 )
             if (params == null) {
                 fail(context.getString(R.string.missing_options))
@@ -1195,6 +1218,8 @@ private fun promptOptions(
             DocTool.PdfToWord -> "word_opts"
             DocTool.Sign -> "sign"
             DocTool.Ocr -> "ocr_opts"
+            DocTool.ProtectPdf -> "protect_opts"
+            DocTool.UnlockPdf -> "unlock_opts"
             DocTool.Merge,
             DocTool.ImagesToPdf,
             DocTool.ScanToPdf,
@@ -1235,6 +1260,8 @@ private fun paramsFromDialog(
     visiblePage: Int,
     pdfImagesAllPages: Boolean,
     pdfImageFormat: String,
+    pdfToolPassword: String,
+    pdfToolOwnerPassword: String,
 ): ToolParams? =
     when (key) {
         "run_merge" -> ToolParams.None
@@ -1266,6 +1293,21 @@ private fun paramsFromDialog(
         }
         "word_opts" -> ToolParams.PdfToWord(wordEditable)
         "ocr_opts" -> ToolParams.Ocr(handwriting)
+        "protect_opts" ->
+            if (pdfToolPassword.isBlank()) {
+                null
+            } else {
+                ToolParams.Protect(
+                    pdfToolPassword,
+                    pdfToolOwnerPassword.takeIf { it.isNotBlank() },
+                )
+            }
+        "unlock_opts" ->
+            if (pdfToolPassword.isBlank()) {
+                null
+            } else {
+                ToolParams.Unlock(pdfToolPassword)
+            }
         "sign_visible" ->
             ToolParams.SignVisible(
                 visiblePage.coerceAtLeast(1),
@@ -1320,6 +1362,14 @@ private fun optionDialogs(
     onSignReason: (String) -> Unit,
     signPassword: String,
     onSignPassword: (String) -> Unit,
+    pdfToolPassword: String,
+    onPdfToolPassword: (String) -> Unit,
+    pdfToolPasswordConfirm: String,
+    onPdfToolPasswordConfirm: (String) -> Unit,
+    pdfToolOwnerPassword: String,
+    onPdfToolOwnerPassword: (String) -> Unit,
+    pdfToolPasswordVisible: Boolean,
+    onPdfToolPasswordVisible: (Boolean) -> Unit,
     signP12: File?,
     onPickP12: () -> Unit,
     stampImage: File?,
@@ -1441,6 +1491,48 @@ private fun optionDialogs(
                 TextButton(onClick = onTakePhotoForOcr) {
                     Text(stringResource(R.string.camera_ocr_take_photo))
                 }
+            }
+        "protect_opts" ->
+            columnOptionDialog(
+                title = stringResource(R.string.protect_pdf),
+                onDismiss = onDismiss,
+                onConfirm = { onConfirm("protect_opts") },
+            ) {
+                maskedPasswordField(
+                    value = pdfToolPassword,
+                    onValueChange = onPdfToolPassword,
+                    label = stringResource(R.string.pdf_password),
+                    visible = pdfToolPasswordVisible,
+                    onToggleVisible = { onPdfToolPasswordVisible(!pdfToolPasswordVisible) },
+                )
+                maskedPasswordField(
+                    value = pdfToolPasswordConfirm,
+                    onValueChange = onPdfToolPasswordConfirm,
+                    label = stringResource(R.string.confirm_password),
+                    visible = pdfToolPasswordVisible,
+                    onToggleVisible = { onPdfToolPasswordVisible(!pdfToolPasswordVisible) },
+                )
+                maskedPasswordField(
+                    value = pdfToolOwnerPassword,
+                    onValueChange = onPdfToolOwnerPassword,
+                    label = stringResource(R.string.owner_password_optional),
+                    visible = pdfToolPasswordVisible,
+                    onToggleVisible = { onPdfToolPasswordVisible(!pdfToolPasswordVisible) },
+                )
+            }
+        "unlock_opts" ->
+            columnOptionDialog(
+                title = stringResource(R.string.unlock_pdf),
+                onDismiss = onDismiss,
+                onConfirm = { onConfirm("unlock_opts") },
+            ) {
+                maskedPasswordField(
+                    value = pdfToolPassword,
+                    onValueChange = onPdfToolPassword,
+                    label = stringResource(R.string.pdf_password),
+                    visible = pdfToolPasswordVisible,
+                    onToggleVisible = { onPdfToolPasswordVisible(!pdfToolPasswordVisible) },
+                )
             }
         "pdf_images_opts" ->
             columnOptionDialog(
@@ -1583,6 +1675,48 @@ private fun optionDialogs(
             }
         }
     }
+}
+
+@Composable
+private fun maskedPasswordField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    visible: Boolean,
+    onToggleVisible: () -> Unit,
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = { Text(label) },
+        visualTransformation =
+            if (visible) {
+                VisualTransformation.None
+            } else {
+                PasswordVisualTransformation()
+            },
+        trailingIcon = {
+            IconButton(onClick = onToggleVisible) {
+                Icon(
+                    imageVector =
+                        if (visible) {
+                            Icons.Outlined.VisibilityOff
+                        } else {
+                            Icons.Outlined.Visibility
+                        },
+                    contentDescription =
+                        stringResource(
+                            if (visible) {
+                                R.string.hide_password
+                            } else {
+                                R.string.show_password
+                            },
+                        ),
+                )
+            }
+        },
+        modifier = Modifier.fillMaxWidth(),
+    )
 }
 
 @Composable

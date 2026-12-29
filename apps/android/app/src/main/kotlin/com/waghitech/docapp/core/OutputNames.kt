@@ -16,6 +16,10 @@ object OutputNames {
 
     fun compressed(stem: String): String = "$stem-compressed.pdf"
 
+    fun protected(stem: String): String = "$stem-protected.pdf"
+
+    fun unlocked(stem: String): String = "$stem-unlocked.pdf"
+
     fun deleted(stem: String): String = "$stem-trimmed.pdf"
 
     fun reordered(stem: String): String = "$stem-reordered.pdf"
