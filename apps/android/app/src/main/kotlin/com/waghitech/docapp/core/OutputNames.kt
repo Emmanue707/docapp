@@ -1,5 +1,9 @@
 package com.waghitech.docapp.core
 
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
 object OutputNames {
     fun stem(displayName: String): String {
         val base = displayName.substringBeforeLast('.')
@@ -31,6 +35,11 @@ object OutputNames {
     fun extractText(stem: String): String = "$stem-text.txt"
 
     fun imagePdf(stem: String): String = "$stem.pdf"
+
+    fun scannedPdf(atMillis: Long = System.currentTimeMillis()): String {
+        val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date(atMillis))
+        return "scan-$stamp.pdf"
+    }
 
     fun splitPart(stem: String, rangeLabel: String): String {
         val clean = rangeLabel.replace(Regex("\\s+"), "")

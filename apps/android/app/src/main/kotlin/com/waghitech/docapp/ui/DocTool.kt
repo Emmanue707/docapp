@@ -13,6 +13,7 @@ enum class DocTool {
     AddImage,
     Sign,
     Ocr,
+    ScanToPdf,
     ImagesToPdf,
     OdtToWord,
     WordToOdt,

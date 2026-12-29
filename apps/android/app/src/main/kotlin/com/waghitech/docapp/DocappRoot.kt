@@ -1,12 +1,14 @@
 package com.waghitech.docapp
 
 import android.Manifest
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.util.Log
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
@@ -48,6 +50,11 @@ import com.waghitech.docapp.core.OutputNames
 import com.waghitech.docapp.core.ProducedFile
 import com.waghitech.docapp.core.RecentEntry
 import com.waghitech.docapp.core.RecentStore
+import com.waghitech.docapp.core.ScanBitmapProcessor
+import com.waghitech.docapp.core.ScanCrop
+import com.waghitech.docapp.core.ScanFiles
+import com.waghitech.docapp.core.ScanPage
+import com.waghitech.docapp.core.ScanSessionOps
 import com.waghitech.docapp.core.ToolInput
 import com.waghitech.docapp.core.ToolMime
 import com.waghitech.docapp.core.ToolParams
@@ -56,6 +63,7 @@ import com.waghitech.docapp.core.UriFiles
 import com.waghitech.docapp.ui.DocTool
 import com.waghitech.docapp.ui.HomeScreen
 import com.waghitech.docapp.ui.ResultCard
+import com.waghitech.docapp.ui.ScanReviewScreen
 import com.waghitech.docapp.ui.SavedOutput
 import com.waghitech.docapp.ui.ToolsSheet
 import com.waghitech.docapp.ui.ViewerScreen
@@ -71,6 +79,12 @@ import uniffi.docsuite_ffi.ProgressListener
 private sealed interface Screen {
     data object Home : Screen
     data object Viewer : Screen
+    data object ScanReview : Screen
+}
+
+private enum class ScanCameraMode {
+    FirstPage,
+    AddPage,
 }
 
 private data class QueuedTool(
@@ -134,6 +148,10 @@ fun DocappRoot(
     var mergeWith by remember { mutableStateOf<List<File>>(emptyList()) }
     var storagePermissionRequested by remember { mutableStateOf(false) }
     var pendingProducedSave by remember { mutableStateOf<List<ProducedFile>?>(null) }
+    var scanPages by remember { mutableStateOf<List<ScanPage>>(emptyList()) }
+    var scanSelected by remember { mutableIntStateOf(0) }
+    var scanCameraMode by remember { mutableStateOf<ScanCameraMode?>(null) }
+    var pendingCapture by remember { mutableStateOf<File?>(null) }
 
     fun fail(msg: String) {
         Log.e("Docapp", msg)
@@ -172,6 +190,106 @@ fun DocappRoot(
             scope.launch {
                 engine.pages(file.absolutePath).onSuccess { pageCount = it }.onFailure { fail(it.message ?: "pages") }
             }
+        }
+    }
+
+    fun clearScanSession() {
+        ScanFiles.cleanupPages(scanPages)
+        scanPages = emptyList()
+        scanSelected = 0
+        pendingCapture?.let { file ->
+            ScanFiles.deleteIfEmpty(file)
+            ScanFiles.deleteQuietly(file)
+        }
+        pendingCapture = null
+        scanCameraMode = null
+    }
+
+    fun finishScanReview() {
+        clearScanSession()
+        screen = Screen.Home
+    }
+
+    fun updateScanPage(index: Int, transform: (ScanPage) -> ScanPage) {
+        if (index !in scanPages.indices) {
+            return
+        }
+        scanPages =
+            scanPages.mapIndexed { i, page ->
+                if (i == index) {
+                    transform(page)
+                } else {
+                    page
+                }
+            }
+    }
+
+    val takePicture =
+        rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+            val file = pendingCapture
+            pendingCapture = null
+            val mode = scanCameraMode
+            scanCameraMode = null
+            if (file == null) {
+                return@rememberLauncherForActivityResult
+            }
+            if (!ok || !file.exists() || file.length() == 0L) {
+                ScanFiles.deleteIfEmpty(file)
+                ScanFiles.deleteQuietly(file)
+                return@rememberLauncherForActivityResult
+            }
+            val page = ScanPage(sourcePath = file.absolutePath)
+            when (mode) {
+                ScanCameraMode.FirstPage -> {
+                    scanPages = listOf(page)
+                    scanSelected = 0
+                    screen = Screen.ScanReview
+                }
+                ScanCameraMode.AddPage -> {
+                    scanPages = scanPages + page
+                    scanSelected = scanPages.lastIndex
+                }
+                null -> ScanFiles.deleteQuietly(file)
+            }
+        }
+
+    fun launchCameraCapture() {
+        val file = ScanFiles.newCameraCapture(context)
+        pendingCapture = file
+        val uri =
+            FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                file,
+            )
+        try {
+            takePicture.launch(uri)
+        } catch (_: ActivityNotFoundException) {
+            ScanFiles.deleteIfEmpty(file)
+            pendingCapture = null
+            scanCameraMode = null
+            fail(context.getString(R.string.camera_unavailable))
+        }
+    }
+
+    val cameraPermLauncher =
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) {
+                launchCameraCapture()
+            } else {
+                scanCameraMode = null
+                fail(context.getString(R.string.camera_permission_denied))
+            }
+        }
+
+    fun requestScanCapture(mode: ScanCameraMode) {
+        scanCameraMode = mode
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            launchCameraCapture()
+        } else {
+            cameraPermLauncher.launch(Manifest.permission.CAMERA)
         }
     }
 
@@ -461,13 +579,49 @@ fun DocappRoot(
             }
     }
 
+    fun exportScanPdf() {
+        if (scanPages.isEmpty() || busy) {
+            return
+        }
+        val sources = scanPages.toList()
+        runJob {
+            val exports = mutableListOf<File>()
+            try {
+                withContext(Dispatchers.Default) {
+                    sources.forEachIndexed { i, page ->
+                        val out =
+                            File(
+                                ScanFiles.scansDir(context),
+                                "export-$i-${System.nanoTime()}.jpg",
+                            )
+                        exports.add(ScanBitmapProcessor.exportPageToJpeg(page, out))
+                    }
+                }
+                val pdfName = OutputNames.scannedPdf()
+                val input = ToolInput(exports, pdfName, "image/jpeg")
+                saveProduced(DocTool.ScanToPdf, input, ToolParams.None)
+                ScanFiles.cleanupPages(sources)
+                scanPages = emptyList()
+                scanSelected = 0
+                screen = Screen.Home
+            } finally {
+                ScanFiles.cleanupFiles(exports)
+            }
+        }
+    }
+
     fun startHomeTool(tool: DocTool) {
-        pendingTool = tool
-        val types = ToolMime.openTypes(tool)
-        if (ToolMime.multiSelect(tool)) {
-            pickMulti.launch(types)
-        } else {
-            pickSingle.launch(types)
+        when (tool) {
+            DocTool.ScanToPdf -> requestScanCapture(ScanCameraMode.FirstPage)
+            else -> {
+                pendingTool = tool
+                val types = ToolMime.openTypes(tool)
+                if (ToolMime.multiSelect(tool)) {
+                    pickMulti.launch(types)
+                } else {
+                    pickSingle.launch(types)
+                }
+            }
         }
     }
 
@@ -513,30 +667,49 @@ fun DocappRoot(
 
     Scaffold(
         topBar = {
-            if (screen is Screen.Viewer) {
-                TopAppBar(
-                    title = {
-                        Column {
-                            Text(displayName)
-                            if (pageCount > 0) {
-                                Text(stringResource(R.string.page_of, visiblePage, pageCount))
+            when (screen) {
+                Screen.Viewer ->
+                    TopAppBar(
+                        title = {
+                            Column {
+                                Text(displayName)
+                                if (pageCount > 0) {
+                                    Text(stringResource(R.string.page_of, visiblePage, pageCount))
+                                }
                             }
-                        }
-                    },
-                    navigationIcon = {
-                        TextButton(onClick = { screen = Screen.Home }) {
-                            Text(stringResource(R.string.back))
-                        }
-                    },
-                    actions = {
-                        IconButton(onClick = { toolsOpen = true }) {
-                            androidx.compose.material3.Icon(
-                                painter = painterResource(R.drawable.ic_tools),
-                                contentDescription = stringResource(R.string.tools),
-                            )
-                        }
-                    },
-                )
+                        },
+                        navigationIcon = {
+                            TextButton(onClick = { screen = Screen.Home }) {
+                                Text(stringResource(R.string.back))
+                            }
+                        },
+                        actions = {
+                            IconButton(onClick = { toolsOpen = true }) {
+                                androidx.compose.material3.Icon(
+                                    painter = painterResource(R.drawable.ic_tools),
+                                    contentDescription = stringResource(R.string.tools),
+                                )
+                            }
+                        },
+                    )
+                Screen.ScanReview ->
+                    TopAppBar(
+                        title = { Text(stringResource(R.string.scan_review_title)) },
+                        navigationIcon = {
+                            TextButton(onClick = { finishScanReview() }) {
+                                Text(stringResource(R.string.back))
+                            }
+                        },
+                        actions = {
+                            TextButton(
+                                onClick = { exportScanPdf() },
+                                enabled = scanPages.isNotEmpty() && !busy,
+                            ) {
+                                Text(stringResource(R.string.scan_save_pdf))
+                            }
+                        },
+                    )
+                Screen.Home -> Unit
             }
         },
     ) { pad ->
@@ -563,6 +736,61 @@ fun DocappRoot(
                         )
                     }
                 }
+                Screen.ScanReview ->
+                    ScanReviewScreen(
+                        pages = scanPages,
+                        selectedIndex = scanSelected,
+                        onSelectPage = { scanSelected = it },
+                        onAddPage = { requestScanCapture(ScanCameraMode.AddPage) },
+                        onMoveLeft = {
+                            if (scanSelected > 0) {
+                                scanPages = ScanSessionOps.moveLeft(scanPages, scanSelected)
+                                scanSelected -= 1
+                            }
+                        },
+                        onMoveRight = {
+                            if (scanSelected < scanPages.lastIndex) {
+                                scanPages = ScanSessionOps.moveRight(scanPages, scanSelected)
+                                scanSelected += 1
+                            }
+                        },
+                        onDeletePage = {
+                            if (scanPages.size <= 1) {
+                                return@ScanReviewScreen
+                            }
+                            val removedIndex = scanSelected
+                            val removed = scanPages[removedIndex]
+                            scanPages = ScanSessionOps.removeAt(scanPages, removedIndex)
+                            scanSelected =
+                                ScanSessionOps.selectedAfterRemove(
+                                    scanPages,
+                                    removedIndex,
+                                    removedIndex,
+                                )
+                            ScanFiles.deleteQuietly(removed.sourceFile())
+                        },
+                        onRotate = {
+                            updateScanPage(scanSelected) { it.rotateClockwise() }
+                        },
+                        onResetCrop = {
+                            updateScanPage(scanSelected) { it.copy(crop = ScanCrop.Full) }
+                        },
+                        onCropEdgeDrag = { edge, delta ->
+                            updateScanPage(scanSelected) { page ->
+                                page.copy(
+                                    crop =
+                                        ScanBitmapProcessor.adjustCropEdge(
+                                            page.crop,
+                                            edge,
+                                            delta,
+                                        ),
+                                )
+                            }
+                        },
+                        onFilter = { filter ->
+                            updateScanPage(scanSelected) { it.copy(filter = filter) }
+                        },
+                    )
             }
             if (busy) {
                 Column(Modifier.fillMaxWidth().padding(16.dp)) {
@@ -783,6 +1011,7 @@ private fun promptOptions(
             DocTool.Ocr -> "ocr_opts"
             DocTool.Merge,
             DocTool.ImagesToPdf,
+            DocTool.ScanToPdf,
             -> "run_merge"
             DocTool.OdtToWord,
             DocTool.WordToOdt,

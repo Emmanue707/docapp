@@ -52,7 +52,7 @@ fun HomeScreen(
         Text(stringResource(R.string.tools_home), style = MaterialTheme.typography.titleMedium)
         LazyVerticalGrid(
             columns = GridCells.Fixed(3),
-            modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp).padding(bottom = 4.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp).padding(bottom = 4.dp),
             contentPadding = PaddingValues(bottom = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -118,6 +118,7 @@ fun toolLabel(tool: DocTool): String =
         DocTool.AddImage -> stringResource(R.string.add_image)
         DocTool.Sign -> stringResource(R.string.sign)
         DocTool.Ocr -> stringResource(R.string.make_searchable)
+        DocTool.ScanToPdf -> stringResource(R.string.scan_to_pdf)
         DocTool.ImagesToPdf -> stringResource(R.string.images_to_pdf)
         DocTool.OdtToWord -> stringResource(R.string.odt_to_word)
         DocTool.WordToOdt -> stringResource(R.string.word_to_odt)

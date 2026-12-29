@@ -94,7 +94,9 @@ class ToolRunner(
                 DocTool.WordToOdt -> wordToOdt(input, stem, cancel, progress)
                 DocTool.WordToPdf -> wordToPdf(input, stem, cancel, progress)
                 DocTool.OdtToPdf -> odtToPdf(input, stem, cancel, progress)
-                DocTool.ImagesToPdf -> imagesToPdf(input, stem, cancel, progress)
+                DocTool.ImagesToPdf,
+                DocTool.ScanToPdf,
+                -> imagesToPdf(input, stem, cancel, progress)
                 DocTool.Ocr -> ocr(input, stem, params, cancel, progress)
                 DocTool.ExtractText -> extractText(input, stem)
                 DocTool.Share,

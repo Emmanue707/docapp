@@ -19,6 +19,7 @@ object ToolMime {
             DocTool.Ocr,
             DocTool.ExtractText,
             -> arrayOf("application/pdf")
+            DocTool.ScanToPdf -> arrayOf("image/*")
             DocTool.ImagesToPdf -> arrayOf("image/*")
             DocTool.OdtToWord ->
                 arrayOf(
@@ -50,6 +51,7 @@ object ToolMime {
     private fun tagSlug(tool: DocTool): String =
         when (tool) {
             DocTool.PdfToWord -> "pdf_word"
+            DocTool.ScanToPdf -> "scan_pdf"
             DocTool.ImagesToPdf -> "images_pdf"
             DocTool.OdtToWord -> "odt_word"
             DocTool.WordToOdt -> "word_odt"
@@ -73,6 +75,7 @@ object ToolMime {
             DocTool.AddImage,
             DocTool.Sign,
             DocTool.Ocr,
+            DocTool.ScanToPdf,
             DocTool.ImagesToPdf,
             DocTool.OdtToWord,
             DocTool.WordToOdt,
