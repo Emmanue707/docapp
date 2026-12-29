@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -16,6 +17,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.ChevronLeft
+import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.RotateRight
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -50,7 +56,14 @@ import kotlinx.coroutines.withContext
 
 @Composable
 fun CameraOcrScreen(
-    page: ScanPage,
+    pages: List<ScanPage>,
+    selectedIndex: Int,
+    onSelectPage: (Int) -> Unit,
+    onAddPageCamera: () -> Unit,
+    onAddPageFromGallery: () -> Unit,
+    onMoveLeft: () -> Unit,
+    onMoveRight: () -> Unit,
+    onDeletePage: () -> Unit,
     cropEnabled: Boolean,
     onCropEnabled: (Boolean) -> Unit,
     handwriting: Boolean,
@@ -63,41 +76,82 @@ fun CameraOcrScreen(
     showEmptyHint: Boolean,
     extracting: Boolean,
     onExtract: () -> Unit,
-    onRetake: () -> Unit,
+    onSaveSearchablePdf: () -> Unit,
+    onStartOver: () -> Unit,
     onCopied: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val page = pages.getOrNull(selectedIndex)
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            IconButton(onClick = onRotate, modifier = Modifier.testTag("camera_ocr_rotate")) {
-                Icon(Icons.Outlined.RotateRight, contentDescription = stringResource(R.string.scan_rotate))
+            pages.forEachIndexed { index, p ->
+                PageThumb(
+                    page = p,
+                    selected = index == selectedIndex,
+                    label = "${index + 1}",
+                    onClick = { onSelectPage(index) },
+                )
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.camera_ocr_crop), modifier = Modifier.padding(end = 4.dp))
-                Switch(checked = cropEnabled, onCheckedChange = onCropEnabled)
+            IconButton(onClick = onAddPageCamera, modifier = Modifier.testTag("camera_ocr_add_camera")) {
+                Icon(Icons.Outlined.Add, contentDescription = stringResource(R.string.scan_add_page))
             }
-            if (cropEnabled) {
-                TextButton(onClick = onResetCrop) {
-                    Text(stringResource(R.string.scan_reset_crop))
-                }
+            IconButton(onClick = onAddPageFromGallery, modifier = Modifier.testTag("camera_ocr_add_gallery")) {
+                Icon(Icons.Outlined.Image, contentDescription = stringResource(R.string.camera_ocr_add_images))
             }
         }
-        if (cropEnabled) {
-            ScanPageEditPreview(
-                page = page,
-                modifier = Modifier.fillMaxWidth().height(240.dp).padding(horizontal = 8.dp),
-                onCropEdgeDrag = onCropEdgeDrag,
-            )
-        } else {
-            CameraOcrPreview(
-                page = page,
-                modifier = Modifier.fillMaxWidth().height(240.dp).padding(horizontal = 8.dp),
-            )
+        if (page != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                IconButton(onClick = onRotate, modifier = Modifier.testTag("camera_ocr_rotate")) {
+                    Icon(Icons.Outlined.RotateRight, contentDescription = stringResource(R.string.scan_rotate))
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.camera_ocr_crop), modifier = Modifier.padding(end = 4.dp))
+                    Switch(checked = cropEnabled, onCheckedChange = onCropEnabled)
+                }
+                if (cropEnabled) {
+                    TextButton(onClick = onResetCrop) {
+                        Text(stringResource(R.string.scan_reset_crop))
+                    }
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+            ) {
+                IconButton(onClick = onMoveLeft, enabled = selectedIndex > 0) {
+                    Icon(Icons.Outlined.ChevronLeft, contentDescription = stringResource(R.string.scan_move_left))
+                }
+                IconButton(onClick = onDeletePage, enabled = pages.size > 1) {
+                    Icon(Icons.Outlined.DeleteOutline, contentDescription = stringResource(R.string.scan_delete_page))
+                }
+                IconButton(onClick = onMoveRight, enabled = selectedIndex < pages.lastIndex) {
+                    Icon(Icons.Outlined.ChevronRight, contentDescription = stringResource(R.string.scan_move_right))
+                }
+            }
+            if (cropEnabled) {
+                ScanPageEditPreview(
+                    page = page,
+                    modifier = Modifier.fillMaxWidth().height(240.dp).padding(horizontal = 8.dp),
+                    onCropEdgeDrag = onCropEdgeDrag,
+                )
+            } else {
+                CameraOcrPreview(
+                    page = page,
+                    modifier = Modifier.fillMaxWidth().height(240.dp).padding(horizontal = 8.dp),
+                )
+            }
         }
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
@@ -108,7 +162,7 @@ fun CameraOcrScreen(
         }
         Button(
             onClick = onExtract,
-            enabled = !extracting,
+            enabled = pages.isNotEmpty() && !extracting,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("camera_ocr_extract"),
         ) {
             Text(
@@ -118,6 +172,17 @@ fun CameraOcrScreen(
                     stringResource(R.string.extract_text)
                 },
             )
+        }
+        OutlinedButton(
+            onClick = onSaveSearchablePdf,
+            enabled = pages.isNotEmpty() && !extracting,
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                    .testTag("camera_ocr_searchable_pdf"),
+        ) {
+            Text(stringResource(R.string.camera_ocr_save_searchable_pdf))
         }
         if (showEmptyHint) {
             Text(
@@ -156,10 +221,10 @@ fun CameraOcrScreen(
             }
         }
         TextButton(
-            onClick = onRetake,
+            onClick = onStartOver,
             modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp).testTag("camera_ocr_retake"),
         ) {
-            Text(stringResource(R.string.camera_ocr_retake))
+            Text(stringResource(R.string.camera_ocr_start_over))
         }
     }
 }

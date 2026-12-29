@@ -45,6 +45,11 @@ object OutputNames {
         return "scan-$stamp.pdf"
     }
 
+    fun searchableCameraPdf(atMillis: Long = System.currentTimeMillis()): String {
+        val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date(atMillis))
+        return "ocr-$stamp-searchable.pdf"
+    }
+
     fun splitPart(stem: String, rangeLabel: String): String {
         val clean = rangeLabel.replace(Regex("\\s+"), "")
         return "$stem-p$clean.pdf"

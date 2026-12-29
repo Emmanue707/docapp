@@ -80,6 +80,10 @@
     <string name="scan_move_left">Move page left</string>
     <string name="scan_move_right">Move page right</string>
     <string name="scan_reset_crop">Reset crop</string>
+    <string name="scan_auto_crop">Auto-crop</string>
+    <string name="camera_ocr_add_images">Add images</string>
+    <string name="camera_ocr_save_searchable_pdf">Save as searchable PDF</string>
+    <string name="camera_ocr_start_over">Start over</string>
     <string name="scan_filter_original">Original</string>
     <string name="scan_filter_enhanced">Enhanced</string>
     <string name="scan_filter_grayscale">Grayscale</string>
