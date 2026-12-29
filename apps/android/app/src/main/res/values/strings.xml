@@ -8,6 +8,11 @@
     <string name="merge">Merge</string>
     <string name="split">Split</string>
     <string name="rotate">Rotate</string>
+    <string name="compress">Compress PDF</string>
+    <string name="compress_preset">Quality preset</string>
+    <string name="preset_light">Light</string>
+    <string name="preset_balanced">Balanced</string>
+    <string name="preset_maximum">Maximum</string>
     <string name="delete_pages">Delete pages</string>
     <string name="reorder">Reorder</string>
     <string name="crop">Crop</string>

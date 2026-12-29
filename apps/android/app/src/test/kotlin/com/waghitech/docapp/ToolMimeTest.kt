@@ -20,6 +20,16 @@ class ToolMimeTest {
     }
 
     @Test
+    fun compress_single_pdf_mime() {
+        assertArrayEquals(arrayOf("application/pdf"), ToolMime.openTypes(DocTool.Compress))
+    }
+
+    @Test
+    fun home_tools_include_compress() {
+        assertTrue(ToolMime.homeTools().contains(DocTool.Compress))
+    }
+
+    @Test
     fun test_tag_slug() {
         assertEquals("tool_pdf_word", ToolMime.testTag(DocTool.PdfToWord))
         assertEquals("tool_merge", ToolMime.testTag(DocTool.Merge))

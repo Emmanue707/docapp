@@ -5,6 +5,7 @@ enum class DocTool {
     Merge,
     Split,
     Rotate,
+    Compress,
     Delete,
     Reorder,
     Crop,

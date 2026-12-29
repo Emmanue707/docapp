@@ -40,6 +40,7 @@ fun ToolsSheet(
                 add(DocTool.Merge)
                 add(DocTool.Split)
                 add(DocTool.Rotate)
+                add(DocTool.Compress)
                 add(DocTool.Delete)
                 add(DocTool.Reorder)
                 add(DocTool.Crop)

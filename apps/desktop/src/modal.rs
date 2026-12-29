@@ -55,6 +55,26 @@ impl DocApp {
                                 .range(-360..=360),
                         );
                     }
+                    DocTool::Compress => {
+                        ui.horizontal(|ui| {
+                            ui.selectable_value(
+                                &mut modal.params.compress_preset,
+                                docsuite_pdf::CompressPreset::Light,
+                                "Light",
+                            );
+                            ui.selectable_value(
+                                &mut modal.params.compress_preset,
+                                docsuite_pdf::CompressPreset::Balanced,
+                                "Balanced",
+                            );
+                            ui.selectable_value(
+                                &mut modal.params.compress_preset,
+                                docsuite_pdf::CompressPreset::Maximum,
+                                "Maximum",
+                            );
+                        });
+                        ui.label("smaller file ↔ higher quality");
+                    }
                     DocTool::Delete => {
                         ui.text_edit_singleline(&mut modal.params.page_spec);
                         ui.label("pages to remove (ranges)");
@@ -167,6 +187,16 @@ impl DocApp {
                             tool: DocTool::Split,
                             inputs: vec![path],
                             params: tools::ToolParams::with_page_count(pc),
+                        });
+                    }
+                }
+                if ui.button("Compress PDF…").clicked() {
+                    self.in_doc_tools = false;
+                    if let Some(path) = self.path.clone() {
+                        self.tool_modal = Some(crate::app::ToolModal {
+                            tool: DocTool::Compress,
+                            inputs: vec![path],
+                            params: tools::ToolParams::default(),
                         });
                     }
                 }

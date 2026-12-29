@@ -3,6 +3,7 @@ package com.waghitech.docapp.ui
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Article
 import androidx.compose.material.icons.outlined.CallMerge
+import androidx.compose.material.icons.outlined.Compress
 import androidx.compose.material.icons.outlined.Crop
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Description
@@ -23,6 +24,7 @@ fun toolIcon(tool: DocTool): ImageVector =
         DocTool.Merge -> Icons.Outlined.CallMerge
         DocTool.Split -> Icons.Outlined.Layers
         DocTool.Rotate -> Icons.Outlined.RotateRight
+        DocTool.Compress -> Icons.Outlined.Compress
         DocTool.Delete -> Icons.Outlined.DeleteOutline
         DocTool.Reorder -> Icons.Outlined.SwapVert
         DocTool.Crop -> Icons.Outlined.Crop

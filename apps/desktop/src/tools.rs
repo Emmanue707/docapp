@@ -8,8 +8,8 @@ use docsuite_convert::{
 use docsuite_core::{CancelToken, ProgressSink};
 use docsuite_ocr::open_recognizer;
 use docsuite_pdf::{
-    PageRanges, Pdf, PdfRect, SignatureStamp, add_image, add_text, crop, delete_pages, merge,
-    reorder, rotate, split, split_every, visible_signature,
+    CompressOptions, CompressPreset, PageRanges, Pdf, PdfRect, SignatureStamp, add_image, add_text,
+    compress_pdf, crop, delete_pages, merge, reorder, rotate, split, split_every, visible_signature,
 };
 
 use crate::parse_util::{
@@ -22,6 +22,7 @@ pub enum DocTool {
     Merge,
     Split,
     Rotate,
+    Compress,
     Delete,
     Reorder,
     Crop,
@@ -43,6 +44,7 @@ impl DocTool {
             Self::Merge => "Merge",
             Self::Split => "Split",
             Self::Rotate => "Rotate",
+            Self::Compress => "Compress PDF",
             Self::Delete => "Delete pages",
             Self::Reorder => "Reorder",
             Self::Crop => "Crop",
@@ -73,6 +75,7 @@ pub fn home_tools() -> &'static [DocTool] {
         DocTool::Merge,
         DocTool::Split,
         DocTool::Rotate,
+        DocTool::Compress,
         DocTool::Delete,
         DocTool::Reorder,
         DocTool::Crop,
@@ -102,6 +105,7 @@ pub fn default_save_name(tool: DocTool, input: &Path) -> String {
         DocTool::Merge => format!("{stem}-merged.pdf"),
         DocTool::Split => format!("{stem}-part1.pdf"),
         DocTool::Rotate => format!("{stem}-rotated.pdf"),
+        DocTool::Compress => format!("{stem}-compressed.pdf"),
         DocTool::Delete => format!("{stem}-trimmed.pdf"),
         DocTool::Reorder => format!("{stem}-reordered.pdf"),
         DocTool::Crop => format!("{stem}-cropped.pdf"),
@@ -151,11 +155,12 @@ pub fn pick_dialog(tool: DocTool) -> rfd::FileDialog {
     d
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct ToolParams {
     pub split_ranges: String,
     pub split_every: String,
     pub rotate_degrees: i32,
+    pub compress_preset: CompressPreset,
     pub page_spec: String,
     pub reorder_spec: String,
     pub crop_rect: String,
@@ -167,6 +172,15 @@ pub struct ToolParams {
     pub sign_page: u32,
     pub handwriting_ocr: bool,
     pub stamp_image: Option<PathBuf>,
+}
+
+impl Default for ToolParams {
+    fn default() -> Self {
+        Self {
+            compress_preset: CompressPreset::Balanced,
+            ..Self::with_page_count(0)
+        }
+    }
 }
 
 impl ToolParams {
@@ -186,6 +200,7 @@ impl ToolParams {
             stamp_page: 1,
             sign_page: 1,
             rotate_degrees: 90,
+            compress_preset: CompressPreset::Balanced,
             stamp_text: "CONFIDENTIAL".to_owned(),
             sign_name: "Signed".to_owned(),
             sign_reason: "Approved".to_owned(),
@@ -225,6 +240,28 @@ pub fn tiny_stamp_png() -> Vec<u8> {
 }
 
 #[allow(clippy::too_many_arguments)]
+pub fn format_compress_summary(original: u64, compressed: u64) -> String {
+    fn pretty(n: u64) -> String {
+        if n >= 1_048_576 {
+            format!("{:.2} MB", n as f64 / 1_048_576.0)
+        } else if n >= 1024 {
+            format!("{:.1} KB", n as f64 / 1024.0)
+        } else {
+            format!("{n} B")
+        }
+    }
+    let saved = if original > 0 {
+        (original.saturating_sub(compressed)) as f64 / original as f64 * 100.0
+    } else {
+        0.0
+    };
+    format!(
+        "{} → {} ({saved:.1}% saved)",
+        pretty(original),
+        pretty(compressed)
+    )
+}
+
 pub fn run_tool(
     tool: DocTool,
     inputs: &[PathBuf],
@@ -233,7 +270,7 @@ pub fn run_tool(
     models_dir: &Path,
     cancel: &CancelToken,
     progress: &Option<ProgressSink>,
-) -> Result<(), String> {
+) -> Result<Option<String>, String> {
     match tool {
         DocTool::Merge => {
             if inputs.len() < 2 {
@@ -298,6 +335,24 @@ pub fn run_tool(
             rotate(&mut pdf, &pages, params.rotate_degrees, cancel, progress)
                 .map_err(|e| e.to_string())?;
             pdf.save(output).map_err(|e| e.to_string())?;
+        }
+        DocTool::Compress => {
+            let input = inputs.first().ok_or("no input")?;
+            let mut pdf = Pdf::load(input).map_err(|e| e.to_string())?;
+            let report = compress_pdf(
+                &mut pdf,
+                &CompressOptions {
+                    preset: params.compress_preset,
+                },
+                cancel,
+                progress,
+            )
+            .map_err(|e| e.to_string())?;
+            pdf.save(output).map_err(|e| e.to_string())?;
+            return Ok(Some(format_compress_summary(
+                report.original_bytes,
+                report.compressed_bytes,
+            )));
         }
         DocTool::Delete => {
             let input = inputs.first().ok_or("no input")?;
@@ -457,7 +512,7 @@ pub fn run_tool(
             pdf_to_image(input, output, &opts, cancel, progress).map_err(|e| e.to_string())?;
         }
     }
-    Ok(())
+    Ok(None)
 }
 
 pub fn open_parent_dir(path: &Path) {

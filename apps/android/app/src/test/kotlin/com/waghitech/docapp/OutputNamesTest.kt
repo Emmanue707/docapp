@@ -21,6 +21,11 @@ class OutputNamesTest {
     }
 
     @Test
+    fun compressed_name() {
+        assertEquals("report-compressed.pdf", OutputNames.compressed("report"))
+    }
+
+    @Test
     fun unique_avoids_collision() {
         val taken = setOf("a.pdf", "a-2.pdf")
         assertEquals("a-3.pdf", OutputNames.unique("a.pdf", taken))

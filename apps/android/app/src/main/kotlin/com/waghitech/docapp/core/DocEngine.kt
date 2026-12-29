@@ -5,6 +5,9 @@ import kotlinx.coroutines.withContext
 import uniffi.docsuite_ffi.CancelHandle
 import uniffi.docsuite_ffi.PdfRectFfi
 import uniffi.docsuite_ffi.ProgressListener
+import uniffi.docsuite_ffi.CompressPresetFfi
+import uniffi.docsuite_ffi.CompressReportFfi
+import uniffi.docsuite_ffi.compressPdfFfi
 import uniffi.docsuite_ffi.cropPages
 import uniffi.docsuite_ffi.deletePagesFfi
 import uniffi.docsuite_ffi.extractTextLayer
@@ -51,6 +54,16 @@ class DocEngine {
         progress: ProgressListener?,
     ): Result<Unit> = onIo {
         rotate(path, pages.map { it.toUInt() }, degrees, output, cancel, progress)
+    }
+
+    suspend fun compressPdf(
+        path: String,
+        output: String,
+        preset: CompressPresetFfi,
+        cancel: CancelHandle,
+        progress: ProgressListener?,
+    ): Result<CompressReportFfi> = onIo {
+        compressPdfFfi(path, output, preset, cancel, progress)
     }
 
     suspend fun deletePdfPages(

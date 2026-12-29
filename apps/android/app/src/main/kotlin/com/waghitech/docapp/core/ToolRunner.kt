@@ -4,6 +4,9 @@ import com.waghitech.docapp.ui.DocTool
 import uniffi.docsuite_ffi.CancelHandle
 import uniffi.docsuite_ffi.PdfRectFfi
 import uniffi.docsuite_ffi.ProgressListener
+import uniffi.docsuite_ffi.CompressPresetFfi
+import uniffi.docsuite_ffi.CompressReportFfi
+import uniffi.docsuite_ffi.compressPdfFfi
 import uniffi.docsuite_ffi.docxToOdt
 import uniffi.docsuite_ffi.odtToDocx
 import java.io.File
@@ -18,6 +21,7 @@ data class ProducedFile(
     val file: File,
     val publicName: String,
     val mime: String,
+    val detailLine: String? = null,
 )
 
 sealed class ToolParams {
@@ -26,6 +30,8 @@ sealed class ToolParams {
     data class Split(val ranges: String, val single: Boolean = false) : ToolParams()
 
     data class Rotate(val degrees: Int, val pageSpec: String?, val pageCount: Int) : ToolParams()
+
+    data class Compress(val preset: CompressPresetFfi) : ToolParams()
 
     data class Delete(val pageSpec: String, val pageCount: Int) : ToolParams()
 
@@ -76,6 +82,7 @@ class ToolRunner(
                 DocTool.Merge -> merge(input, stem, cancel, progress)
                 DocTool.Split -> split(input, stem, params, cancel, progress)
                 DocTool.Rotate -> rotate(input, stem, params, cancel, progress)
+                DocTool.Compress -> compress(input, stem, params, cancel, progress)
                 DocTool.Delete -> delete(input, stem, params, cancel, progress)
                 DocTool.Reorder -> reorder(input, stem, params, cancel, progress)
                 DocTool.Crop -> crop(input, stem, params, cancel, progress)
@@ -162,6 +169,54 @@ class ToolRunner(
             progress,
         ).getOrThrow()
         return listOf(ProducedFile(out, name, "application/pdf"))
+    }
+
+    private suspend fun compress(
+        input: ToolInput,
+        stem: String,
+        params: ToolParams,
+        cancel: CancelHandle,
+        progress: ProgressListener?,
+    ): List<ProducedFile> {
+        val p = params as? ToolParams.Compress ?: error("compress params")
+        val name = OutputNames.compressed(stem)
+        val out = File(workDir, name)
+        val report =
+            engine.compressPdf(
+                input.files.single().absolutePath,
+                out.absolutePath,
+                p.preset,
+                cancel,
+                progress,
+            ).getOrThrow()
+        return listOf(
+            ProducedFile(
+                out,
+                name,
+                "application/pdf",
+                detailLine = formatCompressReport(report),
+            ),
+        )
+    }
+
+    private fun formatCompressReport(r: CompressReportFfi): String {
+        fun pretty(n: ULong): String {
+            val v = n.toLong()
+            return when {
+                v >= 1_048_576 -> String.format("%.2f MB", v / 1_048_576.0)
+                v >= 1024 -> String.format("%.1f KB", v / 1024.0)
+                else -> "$v B"
+            }
+        }
+        val orig = r.originalBytes
+        val comp = r.compressedBytes
+        val saved =
+            if (orig > 0uL) {
+                (orig - comp).toDouble() / orig.toDouble() * 100.0
+            } else {
+                0.0
+            }
+        return "${pretty(orig)} → ${pretty(comp)} (${String.format("%.1f", saved)}% saved)"
     }
 
     private suspend fun delete(

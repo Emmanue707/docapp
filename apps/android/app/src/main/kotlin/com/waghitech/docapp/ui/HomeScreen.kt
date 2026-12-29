@@ -110,6 +110,7 @@ fun toolLabel(tool: DocTool): String =
         DocTool.Merge -> stringResource(R.string.merge)
         DocTool.Split -> stringResource(R.string.split)
         DocTool.Rotate -> stringResource(R.string.rotate)
+        DocTool.Compress -> stringResource(R.string.compress)
         DocTool.Delete -> stringResource(R.string.delete_pages)
         DocTool.Reorder -> stringResource(R.string.reorder)
         DocTool.Crop -> stringResource(R.string.crop)

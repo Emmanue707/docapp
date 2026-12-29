@@ -21,6 +21,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -125,6 +126,7 @@ fun DocappRoot(
     var signReason by remember { mutableStateOf("") }
     var rangeText by remember { mutableStateOf("1") }
     var rotateDegrees by remember { mutableStateOf("90") }
+    var compressPreset by remember { mutableStateOf("balanced") }
     var reorderText by remember { mutableStateOf("") }
     var addTextValue by remember { mutableStateOf("") }
     var wordEditable by remember { mutableStateOf(false) }
@@ -396,11 +398,18 @@ fun DocappRoot(
             return
         }
         val primary = saved.last()
-        val label =
+        val baseLabel =
             if (saved.size == 1) {
                 context.getString(R.string.saved_to, "${DownloadOutput.FOLDER_LABEL}/${primary.second}")
             } else {
                 context.getString(R.string.saved_many, saved.size, DownloadOutput.FOLDER_LABEL)
+            }
+        val detail = produced.lastOrNull()?.detailLine
+        val label =
+            if (detail != null) {
+                "$baseLabel\n$detail"
+            } else {
+                baseLabel
             }
         val openCache =
             if (ToolMime.outputMime(primary.second) == "application/pdf") {
@@ -632,6 +641,8 @@ fun DocappRoot(
         onRange = { rangeText = it },
         rotateDegrees = rotateDegrees,
         onRotateDegrees = { rotateDegrees = it },
+        compressPreset = compressPreset,
+        onCompressPreset = { compressPreset = it },
         reorderText = reorderText,
         onReorder = { reorderText = it },
         addTextValue = addTextValue,
@@ -707,7 +718,25 @@ fun DocappRoot(
                 return@optionDialogs
             }
             optDialog = null
-            val params = paramsFromDialog(key, q, q.pageCount, rangeText, rotateDegrees, reorderText, addTextValue, wordEditable, handwritingOcr, signName, signReason, signP12, signPassword, stampImage, visiblePage)
+            val params =
+                paramsFromDialog(
+                    key,
+                    q,
+                    q.pageCount,
+                    rangeText,
+                    rotateDegrees,
+                    compressPreset,
+                    reorderText,
+                    addTextValue,
+                    wordEditable,
+                    handwritingOcr,
+                    signName,
+                    signReason,
+                    signP12,
+                    signPassword,
+                    stampImage,
+                    visiblePage,
+                )
             if (params == null) {
                 fail(context.getString(R.string.missing_options))
                 return@optionDialogs
@@ -743,6 +772,7 @@ private fun promptOptions(
         when (tool) {
             DocTool.Split -> "split_opts"
             DocTool.Rotate -> "rotate_opts"
+            DocTool.Compress -> "compress_opts"
             DocTool.Delete -> "delete_opts"
             DocTool.Reorder -> "reorder_opts"
             DocTool.Crop -> "crop_opts"
@@ -774,6 +804,7 @@ private fun paramsFromDialog(
     pageCount: Int,
     rangeText: String,
     rotateDegrees: String,
+    compressPreset: String,
     reorderText: String,
     addText: String,
     wordEditable: Boolean,
@@ -792,6 +823,14 @@ private fun paramsFromDialog(
             val deg = rotateDegrees.toIntOrNull() ?: return null
             ToolParams.Rotate(deg, rangeText.ifBlank { null }, pageCount)
         }
+        "compress_opts" ->
+            ToolParams.Compress(
+                when (compressPreset) {
+                    "light" -> uniffi.docsuite_ffi.CompressPresetFfi.LIGHT
+                    "maximum" -> uniffi.docsuite_ffi.CompressPresetFfi.MAXIMUM
+                    else -> uniffi.docsuite_ffi.CompressPresetFfi.BALANCED
+                },
+            )
         "delete_opts" -> ToolParams.Delete(rangeText, pageCount)
         "reorder_opts" -> ToolParams.Reorder(reorderText, pageCount)
         "crop_opts" -> ToolParams.Crop(visiblePage.coerceAtLeast(1), ToolRunner.defaultCropRect())
@@ -830,6 +869,8 @@ private fun optionDialogs(
     onRange: (String) -> Unit,
     rotateDegrees: String,
     onRotateDegrees: (String) -> Unit,
+    compressPreset: String,
+    onCompressPreset: (String) -> Unit,
     reorderText: String,
     onReorder: (String) -> Unit,
     addTextValue: String,
@@ -880,6 +921,30 @@ private fun optionDialogs(
                     label = { Text(stringResource(R.string.page_ranges_optional)) },
                     modifier = Modifier.fillMaxWidth(),
                 )
+            }
+        "compress_opts" ->
+            columnOptionDialog(
+                title = stringResource(R.string.compress),
+                onDismiss = onDismiss,
+                onConfirm = { onConfirm("compress_opts") },
+            ) {
+                Text(stringResource(R.string.compress_preset))
+                listOf(
+                    "light" to stringResource(R.string.preset_light),
+                    "balanced" to stringResource(R.string.preset_balanced),
+                    "maximum" to stringResource(R.string.preset_maximum),
+                ).forEach { (id, label) ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                    ) {
+                        RadioButton(
+                            selected = compressPreset == id,
+                            onClick = { onCompressPreset(id) },
+                        )
+                        Text(label, modifier = Modifier.padding(start = 4.dp))
+                    }
+                }
             }
         "delete_opts" ->
             textOptionDialog(
