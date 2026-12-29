@@ -305,17 +305,29 @@ fn encode_jpeg(rgb: &RgbImage, quality: u8) -> Result<Vec<u8>> {
     Ok(buf)
 }
 
-fn decode_image_stream(stream: &Stream, width: u32, height: u32) -> Result<RgbImage> {
-    let data = stream
-        .decompressed_content_with_limit(MAX_DECODE_BYTES)
-        .map_err(map_err)?;
+fn is_dct_jpeg_stream(stream: &Stream) -> bool {
     let filters = stream
         .dict
         .get(b"Filter")
         .ok()
         .map(filter_names)
         .unwrap_or_default();
-    if filters.iter().any(|n| n == b"DCTDecode") || looks_like_jpeg(&data) {
+    if filters.len() == 1 && filters[0] == b"DCTDecode" {
+        return true;
+    }
+    filters.iter().any(|n| n == b"DCTDecode") && looks_like_jpeg(&stream.content)
+}
+
+fn decode_image_stream(stream: &Stream, width: u32, height: u32) -> Result<RgbImage> {
+    if is_dct_jpeg_stream(stream) {
+        let dyn_img = image::load_from_memory(&stream.content)
+            .map_err(|e| Error::Pdf(e.to_string()))?;
+        return Ok(dyn_img.to_rgb8());
+    }
+    let data = stream
+        .decompressed_content_with_limit(MAX_DECODE_BYTES)
+        .map_err(map_err)?;
+    if looks_like_jpeg(&data) {
         let dyn_img = image::load_from_memory(&data).map_err(|e| Error::Pdf(e.to_string()))?;
         return Ok(dyn_img.to_rgb8());
     }
@@ -491,6 +503,102 @@ mod tests {
         assert_eq!(loaded.page_count(), 1);
         assert!(extract_page_text(&loaded, 1).contains("CompressTest"));
         assert!(report.compressed_bytes <= report.original_bytes);
+    }
+
+    fn large_dctdecode_jpeg_image_pdf() -> Pdf {
+        let mut doc = lopdf::Document::with_version("1.5");
+        let pages_id = doc.new_object_id();
+        let font_id = doc.add_object(dictionary! {
+            "Type" => "Font",
+            "Subtype" => "Type1",
+            "BaseFont" => "Courier",
+        });
+        let resources_id = doc.new_object_id();
+        const W: u32 = 3200;
+        const H: u32 = 2400;
+        let img = RgbImage::from_fn(W, H, |x, y| {
+            Rgb([
+                ((x * 255 / W) % 256) as u8,
+                ((y * 255 / H) % 256) as u8,
+                ((x ^ y) % 256) as u8,
+            ])
+        });
+        let jpeg = encode_jpeg(&img, 92).unwrap();
+        let image_id = doc.add_object(Stream::new(
+            dictionary! {
+                "Type" => "XObject",
+                "Subtype" => "Image",
+                "Width" => W as i64,
+                "Height" => H as i64,
+                "ColorSpace" => "DeviceRGB",
+                "BitsPerComponent" => 8,
+                "Filter" => "DCTDecode",
+            },
+            jpeg,
+        ));
+        doc.objects.insert(
+            resources_id,
+            Object::Dictionary(dictionary! {
+                "Font" => dictionary! { "F1" => font_id },
+                "XObject" => dictionary! { "Im1" => image_id },
+            }),
+        );
+        let content = Content {
+            operations: vec![
+                Operation::new("q", vec![]),
+                Operation::new(
+                    "cm",
+                    vec![W.into(), 0.into(), 0.into(), H.into(), 0.into(), 0.into()],
+                ),
+                Operation::new("Do", vec![Object::Name(b"Im1".to_vec())]),
+                Operation::new("Q", vec![]),
+            ],
+        };
+        let content_id =
+            doc.add_object(Stream::new(dictionary! {}, content.encode().unwrap()));
+        let page_id = doc.add_object(dictionary! {
+            "Type" => "Page",
+            "Parent" => pages_id,
+            "MediaBox" => vec![0.into(), 0.into(), (W as i32).into(), (H as i32).into()],
+            "Resources" => resources_id,
+            "Contents" => content_id,
+        });
+        doc.objects.insert(
+            pages_id,
+            Object::Dictionary(dictionary! {
+                "Type" => "Pages",
+                "Kids" => vec![page_id.into()],
+                "Count" => 1,
+                "MediaBox" => vec![0.into(), 0.into(), (W as i32).into(), (H as i32).into()],
+            }),
+        );
+        let catalog_id = doc.add_object(dictionary! {
+            "Type" => "Catalog",
+            "Pages" => pages_id,
+        });
+        doc.trailer.set("Root", catalog_id);
+        Pdf::from_document(doc)
+    }
+
+    #[test]
+    fn compress_reencodes_dctdecode_jpeg_image() {
+        let mut pdf = large_dctdecode_jpeg_image_pdf();
+        let before = document_byte_len(&mut pdf).unwrap();
+        for preset in [CompressPreset::Balanced, CompressPreset::Maximum] {
+            let mut pdf = large_dctdecode_jpeg_image_pdf();
+            let report = report_for(&mut pdf, preset);
+            assert!(
+                report.images_reencoded >= 1,
+                "preset {:?}: expected JPEG re-encode",
+                preset
+            );
+            assert!(
+                report.compressed_bytes < before as u64,
+                "preset {:?}: before={before} after={}",
+                preset,
+                report.compressed_bytes
+            );
+        }
     }
 
     #[test]
