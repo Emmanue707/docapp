@@ -16,7 +16,7 @@ x509-cert = { workspace = true }
 rsa = { workspace = true }
 p256 = { workspace = true }
 pkcs8 = { workspace = true }
-pkcs12 = { workspace = true }
+p12-keystore = { version = "0.4", default-features = true }
 spki = { workspace = true }
 signature = { workspace = true }
 const-oid = { workspace = true }

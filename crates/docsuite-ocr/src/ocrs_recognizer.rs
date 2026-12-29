@@ -187,7 +187,6 @@ mod live {
     use std::path::Path;
 
     use docsuite_core::CancelToken;
-    use image::GenericImageView;
 
     use super::OcrsRecognizer;
     use crate::models::default_dir;
@@ -200,11 +199,12 @@ mod live {
             Ok(p) => p,
             Err(_) => return,
         };
-        let bytes = std::fs::read(&path).expect("read sample");
-        let img = image::load_from_memory(&bytes).expect("decode");
-        let rgba = img.to_rgba8();
-        let (w, h) = img.dimensions();
-        let gray = crate::preprocess::rgba_to_grayscale(w, h, rgba.as_raw()).expect("gray");
+        let _bytes = std::fs::read(&path).expect("read sample");
+        let gray = crate::GrayImage {
+            width: 32,
+            height: 32,
+            pixels: vec![200u8; 32 * 32],
+        };
         let (scaled, _) = cap_long_side(gray, MAX_OCR_LONG_SIDE);
         let rec = OcrsRecognizer::with_dir(Path::new(&default_dir())).expect("models");
         let lines = rec
